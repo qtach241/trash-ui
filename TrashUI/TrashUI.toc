@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: TrashUI
+## Notes: Personal UI. Combat / melee range indicator.
+## Author: frank.he
+## Version: 0.1.0
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibRangeCheck-3.0\LibRangeCheck-3.0.lua
+
+Core.lua
+MeleeIndicator.lua

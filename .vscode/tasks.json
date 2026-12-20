@@ -1,0 +1,27 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Deploy TrashUI (forever)",
+            "detail": "Mirror ./TrashUI into the _forever_ AddOns folder",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-Command",
+                "robocopy \"${workspaceFolder}\\TrashUI\" \"${config:trashui.addonsPath}\\TrashUI\" /MIR /NJH /NJS /NDL /NP /R:1 /W:1; if ($LASTEXITCODE -ge 8) { Write-Error \"robocopy failed with exit code $LASTEXITCODE\"; exit $LASTEXITCODE } else { Write-Host 'TrashUI deployed. /reload in game to pick up changes.'; exit 0 }"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            },
+            "problemMatcher": []
+        }
+    ]
+}

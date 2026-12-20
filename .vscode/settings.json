@@ -1,0 +1,9 @@
+{
+    "trashui.addonsPath": "C:\\Program Files (x86)\\World of Warcraft\\_forever_\\Interface\\AddOns",
+    "Lua.runtime.version": "Lua 5.1",
+    "Lua.diagnostics.globals": [
+        "LibStub",
+        "SLASH_TRASHUI1",
+        "SlashCmdList"
+    ]
+}
