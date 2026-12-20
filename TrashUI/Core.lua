@@ -27,4 +27,5 @@ SlashCmdList.TRASHUI = function(msg)
 
     ns:Print("commands:")
     ns:Print("  /trashui melee preview  - toggle indicator preview outside combat")
+    ns:Print("  /trashui melee debug    - print range check results for current target")
 end
