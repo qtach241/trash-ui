@@ -10,3 +10,4 @@ Libs\LibRangeCheck-3.0\LibRangeCheck-3.0.lua
 
 Core.lua
 MeleeIndicator.lua
+ThreatText.lua

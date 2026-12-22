@@ -53,6 +53,7 @@ frame:SetSize(SIZE, SIZE)
 frame:SetPoint("CENTER", UIParent, "CENTER", 0, -150)
 frame:SetFrameStrata("MEDIUM")
 frame:Hide()
+ns.meleeIndicator = frame
 
 local border = frame:CreateTexture(nil, "BACKGROUND")
 border:SetAllPoints()
