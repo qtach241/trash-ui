@@ -5,7 +5,20 @@
         "LibStub",
         "SLASH_TRASHUI1",
         "SlashCmdList",
-        "APIDocumentation"
+        "APIDocumentation",
+        "GameTooltip_Hide",
+        "ACTION_BUTTON_SHOW_GRID_REASON_CVAR",
+        "SmallActionButtonMixin",
+        "QuickKeybindButtonTemplateMixin",
+        "BaseActionButtonMixin",
+        "LE_ACTIONBAR_STATE_OVERRIDE",
+        "GameTooltip_SetDefaultAnchor",
+        "ActionBarController_GetCurrentActionBarState",
+        "ActionBarBusy",
+        "CooldownFrame_Set",
+        "StanceBar",
+        "KeybindFrames_InQuickKeybindMode",
+        "InputUtil"
     ],
     "Lua.runtime.builtin": {
         "basic": "disable",

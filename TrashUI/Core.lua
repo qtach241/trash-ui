@@ -29,4 +29,5 @@ SlashCmdList.TRASHUI = function(msg)
     ns:Print("  /trashui melee preview  - toggle indicator preview outside combat")
     ns:Print("  /trashui melee debug    - print range check results for current target")
     ns:Print("  /trashui threat debug   - print raw threat values for current target")
+    ns:Print("  /trashui rage debug     - print current / max rage (warrior only)")
 end
