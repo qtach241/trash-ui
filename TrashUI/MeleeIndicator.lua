@@ -43,25 +43,22 @@ local UPDATE_INTERVAL = 0.1
 local COLOR_IN_RANGE  = { 0.1, 0.9, 0.1, 0.9 }
 local COLOR_OUT_RANGE = { 0.9, 0.1, 0.1, 0.9 }
 
-local SIZE = 24
-local BORDER = 2
+-- Crossed swords (PowerAuras "Aura19", as shipped with WeakAuras; white silhouette tinted per state).
+local TEXTURE = "Interface\\AddOns\\TrashUI\\Media\\Aura19"
+local SIZE = 64
 
 -- Frame -----------------------------------------------------------------------
 
 local frame = CreateFrame("Frame", "TrashUIMeleeIndicator", UIParent)
 frame:SetSize(SIZE, SIZE)
-frame:SetPoint("CENTER", UIParent, "CENTER", 0, -150)
+frame:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
 frame:SetFrameStrata("MEDIUM")
 frame:Hide()
 ns.meleeIndicator = frame
 
-local border = frame:CreateTexture(nil, "BACKGROUND")
-border:SetAllPoints()
-border:SetColorTexture(0, 0, 0, 1)
-
-local fill = frame:CreateTexture(nil, "ARTWORK")
-fill:SetPoint("TOPLEFT", BORDER, -BORDER)
-fill:SetPoint("BOTTOMRIGHT", -BORDER, BORDER)
+local icon = frame:CreateTexture(nil, "ARTWORK")
+icon:SetAllPoints()
+icon:SetTexture(TEXTURE)
 
 -- State -----------------------------------------------------------------------
 
@@ -193,7 +190,7 @@ end
 
 local function UpdateColor()
     local c = IsTargetInMelee() and COLOR_IN_RANGE or COLOR_OUT_RANGE
-    fill:SetColorTexture(c[1], c[2], c[3], c[4])
+    icon:SetVertexColor(c[1], c[2], c[3], c[4])
 end
 
 local function OnUpdate(_, elapsed)

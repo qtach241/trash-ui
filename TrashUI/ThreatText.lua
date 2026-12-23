@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- Threat percentage text, shown centered above the melee indicator.
+-- Threat percentage text, shown to the right of the melee indicator.
 -- Parented to the indicator frame, so it shares its visibility (hidden out of combat).
 --
 -- Source: UnitDetailedThreatSituation("player", "target") -> rawPercentage (4th return):
@@ -27,8 +27,8 @@ local STATUS_COLORS = {
 local indicator = ns.meleeIndicator
 
 local text = indicator:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-text:SetPoint("BOTTOM", indicator, "TOP", 0, 4)
-text:SetJustifyH("CENTER")
+text:SetPoint("LEFT", indicator, "RIGHT", 6, 0)
+text:SetJustifyH("LEFT")
 
 local function IsSecret(v)
     return issecretvalue ~= nil and issecretvalue(v)
