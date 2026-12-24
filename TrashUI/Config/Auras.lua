@@ -52,12 +52,13 @@ ns.AuraConfig = {
                 unit = "player",
                 filter = "HELPFUL",
                 auras = {
+                    { name = "Shield Wall",    spellIds = { 871 } },
+                    { name = "Last Stand",     spellIds = { 12976 } },
+                    { name = "Invulnerability", spellIds = { 3169 } }, -- Limited Invulnerability Potion
+                    { name = "Recklessness",   spellIds = { 1719 }, glow = "proc" },
                     { name = "Flurry",         spellIds = { 12966 } },
                     { name = "Enrage",         spellIds = { 12880 } },
                     { name = "Holy Strength",  spellIds = { 20007 } },
-                    { name = "Recklessness",   spellIds = { 1719 }, glow = "proc" },
-                    { name = "Shield Wall",    spellIds = { 871 } },
-                    { name = "Last Stand",     spellIds = { 12976 } },
                     { name = "Elune's Light",  spellIds = { 1259799 }, glow = "autocast" },
                 },
             },
@@ -65,10 +66,10 @@ ns.AuraConfig = {
                 unit = "target",
                 filter = "HARMFUL|PLAYER",
                 auras = {
-                    -- Shared debuff: one stack per target that any warrior builds, so
-                    -- show anyone's copy, not just your own.
-                    { name = "Sunder Armor", spellIds = { 11597, 11596, 8380, 7405, 7386 },
-                      filter = "HARMFUL", fullStacks = 5 },
+                    -- Sunder Armor is tracked with Blizzard's cooldown manager for now (it has
+                    -- alerts). To bring it back here (shared debuff, so anyone's copy counts):
+                    -- { name = "Sunder Armor", spellIds = { 11597, 11596, 8380, 7405, 7386 },
+                    --   filter = "HARMFUL", fullStacks = 5 },
                 },
             },
         },
