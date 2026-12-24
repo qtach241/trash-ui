@@ -10,7 +10,8 @@ Libs\LibRangeCheck-3.0\LibRangeCheck-3.0.lua
 
 Core.lua
 MeleeIndicator.lua
-ThreatText.lua
 RageBar.lua
+CrescentShape.lua
+Crescents.lua
 Config\Auras.lua
 AuraGroups.lua
