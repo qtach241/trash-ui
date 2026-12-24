@@ -16,7 +16,7 @@ local shape = ns.CrescentShape
 
 local MEDIA = "Interface\\AddOns\\TrashUI\\Media\\"
 local DISPLAY_HEIGHT = 220                -- on-screen height of each crescent
-local CENTER_X, CENTER_Y = 0, 0           -- screen point the crescents curve around
+local CENTER_X, CENTER_Y = 0, -30          -- screen point the crescents curve around
 local SPREAD = 60                         -- extra gap: each crescent moves this far outward
 local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.8 }
 local HEALTH_COLOR = { 0.10, 0.80, 0.10 }

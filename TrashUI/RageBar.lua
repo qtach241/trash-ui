@@ -12,12 +12,12 @@ end
 local WIDTH = 300
 local HEIGHT = 30
 local TEXTURE = "Interface\\Buttons\\WHITE8X8"
-local RAGE_COLOR = { 1.0, 0.0, 0.0 } -- default / berserker stance
+local RAGE_COLOR = { 0.70, 0.00, 0.00 } -- default / berserker stance
 
 -- Fill colour per stance, matched by the active stance's spell name (not spell ID: forever uses
 -- its own IDs). Unknown or no stance uses RAGE_COLOR. Names are enUS.
 local STANCE_COLORS = {
-    ["Battle Stance"]    = { 1.00, 0.85, 0.00 }, -- yellow
+    ["Battle Stance"]    = { 0.70, 0.58, 0.00 }, -- yellow, darkened so the white ticks stand out
     ["Defensive Stance"] = { 0.00, 0.10, 0.45 }, -- dark navy blue
     ["Berserker Stance"] = RAGE_COLOR,           -- red
 }
@@ -43,7 +43,7 @@ local RageBar = ns:RegisterModule("rage", {})
 
 local bar = CreateFrame("StatusBar", "TrashUIRageBar", UIParent)
 bar:SetSize(WIDTH, HEIGHT)
-bar:SetPoint("CENTER", UIParent, "CENTER", 0, -120)
+bar:SetPoint("CENTER", UIParent, "CENTER", 0, -150)
 bar:SetFrameStrata("MEDIUM")
 bar:SetStatusBarTexture(TEXTURE)
 bar:SetStatusBarColor(RAGE_COLOR[1], RAGE_COLOR[2], RAGE_COLOR[3])
