@@ -6,19 +6,23 @@ Writes:
   TrashUI/CrescentShape.lua        geometry the addon needs to fill the shape
 
 The crescent is a curved blade: an arc of a circle from a sharp point at the bottom, widening
-upward to full width, and cut off at the top by a straight vertical edge. It is one flat shade;
-the game multiplies the bar colour into it.
+upward to full width, and cut off at the top by a straight horizontal edge (parallel to the
+fill line, so a full bar finishes flush against it). It is one flat shade; the game multiplies
+the bar colour into it.
 
 It is filled by stacking horizontal bands, each a StatusBar clipped to its band. bandY lists the
-height (as a fraction of the texture, from the bottom) of the arc's centerline at evenly spaced
-points along the arc, so each band covers an equal share of the value.
+band boundary heights (fractions of the texture, from the bottom); each band covers an equal
+share of the value. With BAND_MODE "area" the boundaries are measured from the finished shape so
+that every band holds the same area: the filled share of the crescent matches the value
+(otherwise the thin lower part makes low values look almost empty). With "arc" they are evenly
+spaced along the arc's centerline.
 
 Usage: python Tools/gen_crescent.py   (needs Pillow)
 """
 import math
 import os
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "TrashUI")
 
@@ -37,13 +41,23 @@ PEAK = 0.90                   # the blade reaches full width here and keeps it t
 GROW_POWER = 2.5              # widening from the point, sin(x * pi/2) ** GROW_POWER: higher =
                               # sharper, thinner taper
 ANGLE_POINT = 235.0           # degrees, the bottom point (bottom left of the circle)
-ANGLE_END = 128.0             # degrees, the top end of the inner edge. The top edge is a
-                              # vertical line through this point; the outer edge runs on
-                              # until it meets that line.
+ANGLE_END = 118.0             # degrees, the top end of the inner edge. The top edge is a
+                              # horizontal line through this point; the outer edge stops
+                              # where it reaches that height.
 
 # Brightness of the single flat shade. The game multiplies the bar colour into the texture,
 # so 1.0 is the full bar colour and lower values darken it.
 SHADE = 0.78
+
+# Edge softness, in pixels of the saved texture (about screen pixels): the outline fades out
+# over this distance instead of one pixel. A hard, flat, saturated edge shows its pixel
+# staircase; a slight feather hides it. 0 = plain antialiasing only.
+FEATHER = 0.7
+
+# How values map onto the shape: "area" = equal area per band, measured from the finished
+# shape (20% fills 20% of the crescent), "arc" = equal arc length per band (20% fills the
+# lowest 20% of the arc, a thin sliver).
+BAND_MODE = "area"
 
 
 def angle_at(t):
@@ -63,22 +77,57 @@ def radii(t):
     return RADIUS - width / 2, RADIUS + width / 2
 
 
+def area_bands(mask):
+    """Band boundary heights (fractions from the bottom) that split the shape in mask into
+    BANDS parts of equal area, counting the mask row by row from the bottom."""
+    w, h = mask.size
+    data = mask.tobytes()
+    rows = [sum(data[y * w:(y + 1) * w]) for y in range(h)][::-1]  # bottom row first
+    total = sum(rows)
+    # First and last band end exactly at the shape's bottom and top: past them are only empty
+    # margin rows, which would make the fill seem to stall at the ends.
+    filled = [y for y, row in enumerate(rows) if row]
+    result, cum, k = [filled[0] / h], 0, 1
+    for y, row in enumerate(rows):
+        while k < BANDS and row and cum + row >= total * k / BANDS:
+            result.append((y + (total * k / BANDS - cum) / row) / h)
+            k += 1
+        cum += row
+    result.append((filled[-1] + 1) / h)
+    return result
+
+
+def arc_bands(cx, cy):
+    """Band boundary heights evenly spaced along the arc's centerline."""
+    result = []
+    for i in range(BANDS + 1):
+        _, _, y = arc(cx, cy, i / BANDS)
+        result.append((HEIGHT - y) / HEIGHT)
+    result[0], result[-1] = 0.0, 1.0  # first band from the very bottom, last to the very top
+    return result
+
+
 def outline(cx, cy):
     def point(angle_deg, r):
         a = math.radians(angle_deg)
         return (cx + r * math.cos(a), cy - r * math.sin(a))
 
-    r_in, r_out = radii(1.0)
-    inner_corner = point(ANGLE_END, r_in)
-    # The outer edge (full width) runs on until it reaches the vertical through the inner
-    # corner; that is where the top edge starts.
-    a_outer = math.degrees(math.acos((inner_corner[0] - cx) / r_out))
+    # The top edge is horizontal, at the height of the inner edge's end.
+    top_y = point(ANGLE_END, radii(1.0)[0])[1]
 
-    outer = [point(angle_at(i / STEPS), radii(i / STEPS)[1]) for i in range(STEPS + 1)]
-    for k in range(1, 61):
-        outer.append(point(ANGLE_END + (a_outer - ANGLE_END) * k / 60, r_out))
+    # Outer edge, from the point up until it reaches that height.
+    outer = []
+    for i in range(STEPS + 1):
+        t = i / STEPS
+        p = point(angle_at(t), radii(t)[1])
+        if p[1] < top_y:  # above the top edge (image y grows downward)
+            q = outer[-1]
+            f = (top_y - q[1]) / (p[1] - q[1])
+            outer.append((q[0] + (p[0] - q[0]) * f, top_y))
+            break
+        outer.append(p)
     inner = [point(angle_at(i / STEPS), radii(i / STEPS)[0]) for i in range(STEPS, -1, -1)]
-    return outer + inner  # inner starts at inner_corner: the closing segment is the top edge
+    return outer + inner  # from the outer edge's end straight across to the inner edge's end
 
 
 def main():
@@ -93,19 +142,17 @@ def main():
 
     big = Image.new("L", (WIDTH * SUPERSAMPLE, HEIGHT * SUPERSAMPLE), 0)
     ImageDraw.Draw(big).polygon([(x * SUPERSAMPLE, y * SUPERSAMPLE) for x, y in pts], fill=255)
+    if FEATHER > 0:
+        big_px_per_out_px = SUPERSAMPLE * WIDTH / OUT_WIDTH
+        big = big.filter(ImageFilter.GaussianBlur(FEATHER * big_px_per_out_px / 2))
     alpha = big.resize((OUT_WIDTH, OUT_HEIGHT), Image.LANCZOS)
+    band_y = area_bands(big) if BAND_MODE == "area" else arc_bands(cx, cy)
 
     gray = Image.new("L", (OUT_WIDTH, OUT_HEIGHT), int(round(255 * SHADE)))
     left = Image.merge("RGBA", (gray, gray, gray, alpha))
     media = os.path.join(ROOT, "Media")
     left.save(os.path.join(media, "CrescentLeft.tga"), compression="tga_rle")
     left.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(media, "CrescentRight.tga"), compression="tga_rle")
-
-    band_y = []
-    for i in range(BANDS + 1):
-        _, _, y = arc(cx, cy, i / BANDS)
-        band_y.append((HEIGHT - y) / HEIGHT)
-    band_y[0], band_y[-1] = 0.0, 1.0  # first band from the very bottom, last to the very top
 
     lines = [
         "local _, ns = ...",
@@ -114,8 +161,8 @@ def main():
         "-- Geometry of Media/CrescentLeft.tga (CrescentRight.tga is its mirror image).",
         "--   centerX / centerY  center of the arc's circle, as fractions of the texture",
         "--                      (x from the left, y from the bottom), for the left crescent",
-        "--   bandY              height of the arc's centerline at evenly spaced points along",
-        "--                      the arc, as fractions from the bottom (first 0, last 1)",
+        "--   bandY              band boundary heights, as fractions from the bottom; each band",
+        "--                      covers an equal share of the value",
         "ns.CrescentShape = {",
         f"    width = {OUT_WIDTH}, height = {OUT_HEIGHT},",
         f"    centerX = {cx / WIDTH:.5f}, centerY = {(HEIGHT - cy) / HEIGHT:.5f},",

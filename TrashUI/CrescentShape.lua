@@ -4,17 +4,17 @@ local _, ns = ...
 -- Geometry of Media/CrescentLeft.tga (CrescentRight.tga is its mirror image).
 --   centerX / centerY  center of the arc's circle, as fractions of the texture
 --                      (x from the left, y from the bottom), for the left crescent
---   bandY              height of the arc's centerline at evenly spaced points along
---                      the arc, as fractions from the bottom (first 0, last 1)
+--   bandY              band boundary heights, as fractions from the bottom; each band
+--                      covers an equal share of the value
 ns.CrescentShape = {
     width = 128, height = 256,
-    centerX = 1.30689, centerY = 0.45358,
+    centerX = 1.23759, centerY = 0.51423,
     radius = 0.50000, -- centerline radius, as a fraction of the height
     bandY = {
-        0.00000, 0.06143, 0.08019, 0.10022, 0.12146, 0.14382, 0.16724, 0.19164,
-        0.21692, 0.24302, 0.26983, 0.29726, 0.32523, 0.35363, 0.38238, 0.41137,
-        0.44050, 0.46967, 0.49879, 0.52776, 0.55647, 0.58484, 0.61275, 0.64013,
-        0.66687, 0.69288, 0.71808, 0.74238, 0.76570, 0.78795, 0.80906, 0.82896,
-        1.00000,
+        0.10156, 0.32251, 0.38627, 0.43236, 0.46980, 0.50188, 0.53022, 0.55577,
+        0.57912, 0.60074, 0.62089, 0.63979, 0.65761, 0.67451, 0.69058, 0.70589,
+        0.72054, 0.73459, 0.74809, 0.76107, 0.77359, 0.78566, 0.79733, 0.80862,
+        0.81955, 0.83012, 0.84037, 0.85032, 0.85997, 0.86931, 0.87835, 0.88708,
+        0.89893,
     },
 }

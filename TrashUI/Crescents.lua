@@ -18,11 +18,7 @@ local MEDIA = "Interface\\AddOns\\TrashUI\\Media\\"
 local DISPLAY_HEIGHT = 220                -- on-screen height of each crescent
 local CENTER_X, CENTER_Y = 0, 0           -- screen point the crescents curve around
 local SPREAD = 20                         -- extra gap: each crescent moves this far outward
--- px each band extends upward. Keep 0: an overlap draws the shape's soft (semi-transparent)
--- edge pixels twice on the overlapping row, leaving darker specks along the edge at every band
--- boundary. Adjacent bands share their boundary exactly, so there is no seam without it.
-local BAND_OVERLAP = 0
-local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.5 }
+local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.8 }
 local HEALTH_COLOR = { 0.10, 0.80, 0.10 }
 local THREAT_SECRET_COLOR = { 1.00, 0.50, 0.00 } -- when the threat status is secret
 local THREAT_UPDATE_INTERVAL = 0.2
@@ -55,15 +51,54 @@ end
 
 local CrescentMixin = {}
 
--- Sets the value that fills the whole crescent. For each band, with value share [lo, hi]
--- and band height [y0, y1] (fractions of the texture), pick the bar's min/max so its fill
--- height (value - min) / (max - min) is y0 at lo and y1 at hi.
-function CrescentMixin:SetMax(max)
+-- Size of one physical screen pixel in UIParent units (see PixelUtil.GetPixelToUIUnitFactor).
+local function PixelSize()
+    local _, physicalHeight = GetPhysicalScreenSize()
+    return 768 / physicalHeight / UIParent:GetEffectiveScale()
+end
+
+local function SnapToPixel(value, pixel)
+    return math.floor(value / pixel + 0.5) * pixel
+end
+
+-- Places the crescent and its bands on whole physical pixels. Each band clips its bar to its
+-- rows; if a band edge falls between pixel rows, neighbouring bands can round it differently
+-- and draw an edge row twice or not at all, which breaks the shape's soft edge into steps
+-- (worst where bands are only a few pixels tall). Called again when the UI scale changes.
+function CrescentMixin:Layout()
+    local pixel = PixelSize()
+    local width, height = self:GetSize()
+    self:ClearAllPoints()
+    self:SetPoint("BOTTOMLEFT", UIParent, "CENTER",
+        SnapToPixel(self.anchorX, pixel), SnapToPixel(self.anchorY, pixel))
+
     for _, band in ipairs(self.bands) do
-        local lo, hi = band.lo * max, band.hi * max
-        local span = (hi - lo) / (band.y1 - band.y0)
-        local min = lo - band.y0 * span
-        band.bar:SetMinMaxValues(min, min + span)
+        local bottom = SnapToPixel(band.y0 * height, pixel)
+        local top = SnapToPixel(band.y1 * height, pixel)
+        band.clip:ClearAllPoints()
+        band.clip:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 0, bottom)
+        band.clip:SetPoint("TOPRIGHT", self, "BOTTOMRIGHT", 0, top)
+        band.clip:SetShown(top > bottom)
+        -- The fill mapping uses the snapped edges, so each band fills exactly its rows.
+        band.edge0, band.edge1 = bottom / height, top / height
+    end
+    if self.max then
+        self:SetMax(self.max)
+    end
+end
+
+-- Sets the value that fills the whole crescent. For each band, with value share [lo, hi]
+-- and band height [edge0, edge1] (fractions of the texture), pick the bar's min/max so its
+-- fill height (value - min) / (max - min) is edge0 at lo and edge1 at hi.
+function CrescentMixin:SetMax(max)
+    self.max = max
+    for _, band in ipairs(self.bands) do
+        if band.edge1 > band.edge0 then
+            local lo, hi = band.lo * max, band.hi * max
+            local span = (hi - lo) / (band.edge1 - band.edge0)
+            local min = lo - band.edge0 * span
+            band.bar:SetMinMaxValues(min, min + span)
+        end
     end
 end
 
@@ -94,10 +129,10 @@ local function CreateCrescent(name, side)
     frame:SetSize(width, height)
     frame:SetFrameStrata("MEDIUM")
     -- Place the arc's circle center on (CENTER_X, CENTER_Y), then push it SPREAD outward.
+    -- (Applied, snapped to pixels, by Layout.)
     local centerX = side == "LEFT" and shape.centerX or (1 - shape.centerX)
-    frame:SetPoint("BOTTOMLEFT", UIParent, "CENTER",
-        CENTER_X + (side == "LEFT" and -SPREAD or SPREAD) - centerX * width,
-        CENTER_Y - shape.centerY * height)
+    frame.anchorX = CENTER_X + (side == "LEFT" and -SPREAD or SPREAD) - centerX * width
+    frame.anchorY = CENTER_Y - shape.centerY * height
 
     local background = frame:CreateTexture(nil, "BACKGROUND")
     background:SetTexture(texture)
@@ -109,12 +144,8 @@ local function CreateCrescent(name, side)
     local bandY = shape.bandY
     local count = #bandY - 1
     for i = 1, count do
-        local y0, y1 = bandY[i], bandY[i + 1]
-
         local clip = CreateFrame("Frame", nil, frame)
         clip:SetClipsChildren(true)
-        clip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, y0 * height)
-        clip:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", 0, y1 * height + BAND_OVERLAP)
 
         local bar = CreateFrame("StatusBar", nil, clip)
         bar:SetAllPoints(frame)
@@ -124,10 +155,12 @@ local function CreateCrescent(name, side)
         bar:SetMinMaxValues(0, 1)
         bar:SetValue(0)
 
-        frame.bands[i] = { bar = bar, y0 = y0, y1 = y1, lo = (i - 1) / count, hi = i / count }
+        frame.bands[i] = { clip = clip, bar = bar, y0 = bandY[i], y1 = bandY[i + 1],
+            lo = (i - 1) / count, hi = i / count }
     end
 
     Mixin(frame, CrescentMixin)
+    frame:Layout()
     frame:Hide()
     return frame
 end
@@ -216,6 +249,8 @@ end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("UI_SCALE_CHANGED")
+events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -225,8 +260,13 @@ events:RegisterEvent("UNIT_THREAT_LIST_UPDATE")
 events:RegisterEvent("UNIT_THREAT_SITUATION_UPDATE")
 
 events:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_ENTERING_WORLD" then
+    if event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+        health:Layout()
+        threat:Layout()
+    elseif event == "PLAYER_ENTERING_WORLD" then
         inCombat = UnitAffectingCombat("player") and true or false
+        health:Layout()
+        threat:Layout()
         UpdateHealthMax()
         UpdateVisibility()
     elseif event == "PLAYER_REGEN_DISABLED" then
