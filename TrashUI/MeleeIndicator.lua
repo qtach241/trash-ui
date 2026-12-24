@@ -269,6 +269,6 @@ function Melee:OnSlashCommand(args)
     elseif args == "debug" then
         PrintDebug()
     else
-        ns:Print("usage: /trashui melee preview | debug")
+        ns:Print("usage: /tui melee preview | debug")
     end
 end

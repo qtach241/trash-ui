@@ -42,4 +42,4 @@ when the target was within the 5 yd bucket but outside actual melee reach.
 - Falls back to the old LibRangeCheck estimate only when no melee ability gives a result. That
   happens for casters with no melee abilities, and for friendly targets.
 - The spell name list is rebuilt on `PLAYER_ENTERING_WORLD` and `SPELLS_CHANGED`.
-- Added `/trashui melee debug` to print each check's result for the current target.
+- Added `/tui melee debug` to print each check's result for the current target.

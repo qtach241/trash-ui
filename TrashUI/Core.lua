@@ -13,8 +13,8 @@ function ns:RegisterModule(name, module)
     return module
 end
 
--- Slash commands: /trashui <module> [args]
-SLASH_TRASHUI1 = "/trashui"
+-- Slash commands: /tui <module> [args]
+SLASH_TRASHUI1 = "/tui"
 SlashCmdList.TRASHUI = function(msg)
     local cmd, rest = strsplit(" ", strtrim(msg or ""), 2)
     cmd = cmd and cmd:lower() or ""
@@ -26,8 +26,9 @@ SlashCmdList.TRASHUI = function(msg)
     end
 
     ns:Print("commands:")
-    ns:Print("  /trashui melee preview  - toggle indicator preview outside combat")
-    ns:Print("  /trashui melee debug    - print range check results for current target")
-    ns:Print("  /trashui threat debug   - print raw threat values for current target")
-    ns:Print("  /trashui rage debug     - print current / max rage (warrior only)")
+    ns:Print("  /tui melee preview  - toggle indicator preview outside combat")
+    ns:Print("  /tui melee debug    - print range check results for current target")
+    ns:Print("  /tui threat debug   - print raw threat values for current target")
+    ns:Print("  /tui rage debug     - print current / max rage (warrior only)")
+    ns:Print("  /tui auras scan     - print spell IDs of current auras (out of combat)")
 end

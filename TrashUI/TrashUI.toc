@@ -12,3 +12,5 @@ Core.lua
 MeleeIndicator.lua
 ThreatText.lua
 RageBar.lua
+Config\Auras.lua
+AuraGroups.lua

@@ -44,7 +44,7 @@ actually knows**, taken from this client.
   2. any other harmful, non-passive spell with `maxRange <= 5`.
 - The first candidate whose range check is valid (non-nil) decides.
 - The list is rebuilt on `PLAYER_ENTERING_WORLD` and `SPELLS_CHANGED`.
-- `/trashui melee debug` prints each candidate's name, spell ID, maxRange, the raw range result
+- `/tui melee debug` prints each candidate's name, spell ID, maxRange, the raw range result
   and its type, the normalized result, the LibRangeCheck estimate and the final decision.
 
 ## Lessons

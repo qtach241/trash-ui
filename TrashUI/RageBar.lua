@@ -183,6 +183,6 @@ function RageBar:OnSlashCommand(args)
         ns:Print(("stance: index %s, spellID %s, name %s -> %s"):format(tostring(index), tostring(spellID),
             tostring(name), (name and STANCE_COLORS[name]) and "stance colour" or "default colour"))
     else
-        ns:Print("usage: /trashui rage debug")
+        ns:Print("usage: /tui rage debug")
     end
 end

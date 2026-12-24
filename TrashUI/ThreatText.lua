@@ -101,6 +101,6 @@ function Threat:OnSlashCommand(args)
     if args and args:lower() == "debug" then
         PrintDebug()
     else
-        ns:Print("usage: /trashui threat debug")
+        ns:Print("usage: /tui threat debug")
     end
 end
