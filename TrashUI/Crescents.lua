@@ -22,6 +22,7 @@ local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.8 }
 local HEALTH_COLOR = { 0.10, 0.80, 0.10 }
 local THREAT_SECRET_COLOR = { 1.00, 0.50, 0.00 } -- when the threat status is secret
 local THREAT_UPDATE_INTERVAL = 0.2
+local LABEL_FONT_SIZE = 12                -- percentage label under each crescent's top edge
 
 -- Default UI threat colours by status (0 = below 100%, 1 = yellow, 2 = orange, 3 = red).
 local STATUS_COLORS = {
@@ -159,6 +160,18 @@ local function CreateCrescent(name, side)
             lo = (i - 1) / count, hi = i / count }
     end
 
+    -- Percentage label, centered across the blade just under the top edge (position from
+    -- CrescentShape.lua). On its own child frame so it draws above the band bars.
+    local labelFrame = CreateFrame("Frame", nil, frame)
+    labelFrame:SetAllPoints()
+    labelFrame:SetFrameLevel(frame:GetFrameLevel() + 10)
+    local label = labelFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+    local path, _, flags = label:GetFont()
+    label:SetFont(path, LABEL_FONT_SIZE, flags)
+    local labelX = side == "LEFT" and shape.labelX or (1 - shape.labelX)
+    label:SetPoint("CENTER", frame, "BOTTOMLEFT", labelX * width, shape.labelY * height)
+    frame.label = label
+
     Mixin(frame, CrescentMixin)
     frame:Layout()
     frame:Hide()
@@ -181,11 +194,31 @@ local function UpdateHealthMax()
     health:SetMax(healthUsesPercent and 1 or max)
 end
 
+-- Health percentage for the label. UnitHealthPercent is secret (0..1), so it can't be
+-- multiplied here; a curve mapping 0..1 to 0..100 is evaluated by the game instead, and the
+-- secret result goes straight to the FontString.
+local percentCurve
+if C_CurveUtil and C_CurveUtil.CreateCurve then
+    local ok, curve = pcall(C_CurveUtil.CreateCurve)
+    if ok and curve then
+        curve:AddPoint(0, 0)
+        curve:AddPoint(1, 100)
+        percentCurve = curve
+    end
+end
+
 local function UpdateHealth()
     if healthUsesPercent then
         health:SetValue(UnitHealthPercent("player", false))
     else
         health:SetValue(UnitHealth("player"))
+    end
+    if percentCurve then
+        local ok = pcall(health.label.SetFormattedText, health.label, "%.0f%%",
+            UnitHealthPercent("player", false, percentCurve))
+        if not ok then
+            health.label:SetText("")
+        end
     end
 end
 
@@ -203,24 +236,32 @@ ns.threatCrescent = threat
 local function UpdateThreat()
     if not UnitExists("target") or not UnitCanAttack("player", "target") then
         threat:SetValue(0)
+        threat.label:SetText("")
         return
     end
 
     local isTanking, status, _, raw = UnitDetailedThreatSituation("player", "target")
     if not IsSecret(raw) and raw == nil then
         threat:SetValue(0)
+        threat.label:SetText("")
         return
     end
 
     if IsSecret(raw) or IsSecret(status) or IsSecret(isTanking) then
         threat:SetColor(THREAT_SECRET_COLOR[1], THREAT_SECRET_COLOR[2], THREAT_SECRET_COLOR[3])
         threat:SetValue(raw)
+        -- A secret can be formatted by the FontString but not compared, so no tanking override.
+        if not pcall(threat.label.SetFormattedText, threat.label, "%.0f%%", raw) then
+            threat.label:SetText("?%")
+        end
         return
     end
 
     local c = STATUS_COLORS[status] or STATUS_COLORS[0]
     threat:SetColor(c[1], c[2], c[3])
-    threat:SetValue(isTanking and 100 or raw)
+    local percent = isTanking and 100 or raw
+    threat:SetValue(percent)
+    threat.label:SetFormattedText("%.0f%%", percent)
 end
 
 local sinceThreatUpdate = 0
