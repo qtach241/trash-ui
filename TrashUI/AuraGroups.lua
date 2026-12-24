@@ -390,6 +390,9 @@ local function CreateRow(rowIndex, row, anchor)
     local size = layout.iconSize
 
     local container = CreateFrame("AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+    -- Blizzard's scrolling combat text lives in MEDIUM strata; stay below it so
+    -- proc and damage text is not hidden behind the icons.
+    container:SetFrameStrata("LOW")
     local y = -(layout.offsetY + (rowIndex - 1) * (size + layout.rowSpacing))
     container:SetPoint("TOP", anchor, "BOTTOM", 0, y)
     container:SetUnit(row.unit)

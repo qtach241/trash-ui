@@ -17,9 +17,10 @@ local shape = ns.CrescentShape
 local MEDIA = "Interface\\AddOns\\TrashUI\\Media\\"
 local DISPLAY_HEIGHT = 220                -- on-screen height of each crescent
 local CENTER_X, CENTER_Y = 0, 0           -- screen point the crescents curve around
-local SPREAD = 20                         -- extra gap: each crescent moves this far outward
+local SPREAD = 60                         -- extra gap: each crescent moves this far outward
 local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.8 }
 local HEALTH_COLOR = { 0.10, 0.80, 0.10 }
+local INCOMING_HEAL_COLOR = { 0.70, 1.00, 0.70, 0.35 } -- incoming heal bar above the health fill
 local THREAT_SECRET_COLOR = { 1.00, 0.50, 0.00 } -- when the threat status is secret
 local THREAT_UPDATE_INTERVAL = 0.2
 local LABEL_FONT_SIZE = 12                -- percentage label under each crescent's top edge
@@ -62,10 +63,11 @@ local function SnapToPixel(value, pixel)
     return math.floor(value / pixel + 0.5) * pixel
 end
 
--- Places the crescent and its bands on whole physical pixels. Each band clips its bar to its
--- rows; if a band edge falls between pixel rows, neighbouring bands can round it differently
--- and draw an edge row twice or not at all, which breaks the shape's soft edge into steps
--- (worst where bands are only a few pixels tall). Called again when the UI scale changes.
+-- Places the crescent on whole physical pixels and lays out its bands. Band edges are NOT
+-- rounded to pixels: rounding changed each band's value-to-height scale slightly, which made
+-- the incoming heal bar (anchored to a ruler with the exact scale) miss the health fill line
+-- by a pixel, and measurably did not improve the edges (Docs/Bugfixes/0004, 0005). Called
+-- again when the UI scale changes.
 function CrescentMixin:Layout()
     local pixel = PixelSize()
     local width, height = self:GetSize()
@@ -74,14 +76,13 @@ function CrescentMixin:Layout()
         SnapToPixel(self.anchorX, pixel), SnapToPixel(self.anchorY, pixel))
 
     for _, band in ipairs(self.bands) do
-        local bottom = SnapToPixel(band.y0 * height, pixel)
-        local top = SnapToPixel(band.y1 * height, pixel)
+        local bottom = band.y0 * height
+        local top = band.y1 * height
         band.clip:ClearAllPoints()
         band.clip:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 0, bottom)
         band.clip:SetPoint("TOPRIGHT", self, "BOTTOMRIGHT", 0, top)
         band.clip:SetShown(top > bottom)
-        -- The fill mapping uses the snapped edges, so each band fills exactly its rows.
-        band.edge0, band.edge1 = bottom / height, top / height
+        band.edge0, band.edge1 = band.y0, band.y1
     end
     if self.max then
         self:SetMax(self.max)
@@ -99,6 +100,7 @@ function CrescentMixin:SetMax(max)
             local span = (hi - lo) / (band.edge1 - band.edge0)
             local min = lo - band.edge0 * span
             band.bar:SetMinMaxValues(min, min + span)
+            band.span = span
         end
     end
 end
@@ -121,13 +123,15 @@ function CrescentMixin:SetColor(r, g, b)
 end
 
 -- side: "LEFT" (opens to the right) or "RIGHT" (mirror image).
-local function CreateCrescent(name, side)
+-- options: background (draw the empty crescent behind the bands), label (percentage text)
+local function CreateCrescent(name, side, options)
     local height = DISPLAY_HEIGHT
     local width = height * shape.width / shape.height
     local texture = MEDIA .. (side == "LEFT" and "CrescentLeft" or "CrescentRight")
 
     local frame = CreateFrame("Frame", name, UIParent)
     frame:SetSize(width, height)
+    frame.texturePath = texture
     frame:SetFrameStrata("MEDIUM")
     -- Place the arc's circle center on (CENTER_X, CENTER_Y), then push it SPREAD outward.
     -- (Applied, snapped to pixels, by Layout.)
@@ -135,11 +139,13 @@ local function CreateCrescent(name, side)
     frame.anchorX = CENTER_X + (side == "LEFT" and -SPREAD or SPREAD) - centerX * width
     frame.anchorY = CENTER_Y - shape.centerY * height
 
-    local background = frame:CreateTexture(nil, "BACKGROUND")
-    background:SetTexture(texture)
-    background:SetAllPoints()
-    background:SetVertexColor(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_COLOR[3], BACKGROUND_COLOR[4])
-    Unsnap(background)
+    if options.background then
+        local background = frame:CreateTexture(nil, "BACKGROUND")
+        background:SetTexture(texture)
+        background:SetAllPoints()
+        background:SetVertexColor(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_COLOR[3], BACKGROUND_COLOR[4])
+        Unsnap(background)
+    end
 
     frame.bands = {}
     local bandY = shape.bandY
@@ -160,17 +166,19 @@ local function CreateCrescent(name, side)
             lo = (i - 1) / count, hi = i / count }
     end
 
-    -- Percentage label, centered across the blade just under the top edge (position from
-    -- CrescentShape.lua). On its own child frame so it draws above the band bars.
-    local labelFrame = CreateFrame("Frame", nil, frame)
-    labelFrame:SetAllPoints()
-    labelFrame:SetFrameLevel(frame:GetFrameLevel() + 10)
-    local label = labelFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
-    local path, _, flags = label:GetFont()
-    label:SetFont(path, LABEL_FONT_SIZE, flags)
-    local labelX = side == "LEFT" and shape.labelX or (1 - shape.labelX)
-    label:SetPoint("CENTER", frame, "BOTTOMLEFT", labelX * width, shape.labelY * height)
-    frame.label = label
+    if options.label then
+        -- Percentage label, centered across the blade just under the top edge (position from
+        -- CrescentShape.lua). On its own child frame so it draws above the band bars.
+        local labelFrame = CreateFrame("Frame", nil, frame)
+        labelFrame:SetAllPoints()
+        labelFrame:SetFrameLevel(frame:GetFrameLevel() + 10)
+        local label = labelFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+        local path, _, flags = label:GetFont()
+        label:SetFont(path, LABEL_FONT_SIZE, flags)
+        local labelX = side == "LEFT" and shape.labelX or (1 - shape.labelX)
+        label:SetPoint("CENTER", frame, "BOTTOMLEFT", labelX * width, shape.labelY * height)
+        frame.label = label
+    end
 
     Mixin(frame, CrescentMixin)
     frame:Layout()
@@ -180,7 +188,7 @@ end
 
 -- Health (left) ------------------------------------------------------------------
 
-local health = CreateCrescent("TrashUIHealthCrescent", "LEFT")
+local health = CreateCrescent("TrashUIHealthCrescent", "LEFT", { background = true, label = true })
 health:SetColor(HEALTH_COLOR[1], HEALTH_COLOR[2], HEALTH_COLOR[3])
 ns.healthCrescent = health
 
@@ -188,10 +196,72 @@ ns.healthCrescent = health
 -- If the max ever comes back secret, fall back to UnitHealthPercent (0..1).
 local healthUsesPercent = false
 
+-- Incoming heals: a light bar that starts at the top edge of the health fill and extends
+-- upward by the incoming heal amount, clipped to the crescent's shape by a mask. Health and
+-- incoming heals are both secret, so they can't be added here; instead the bar is anchored to
+-- the health fill texture's top edge and the game positions it (as Blizzard's own unit frames
+-- do). This relies on the height fill (BAND_MODE "height"): every band bar then has the same
+-- value-to-height scale, so one bar with that scale continues the fill exactly. Not used if
+-- the bands are uneven (area / arc fill).
+local INCOMING_TEXTURE = "Interface\\Buttons\\WHITE8X8"
+
+local function BandsAreEven()
+    local y = shape.bandY
+    local step = (y[#y] - y[1]) / (#y - 1)
+    for i = 2, #y do
+        if math.abs((y[i] - y[i - 1]) - step) > 0.002 then
+            return false
+        end
+    end
+    return true
+end
+
+local incoming, ruler
+if BandsAreEven() then
+    -- The ruler: an invisible vertical StatusBar over the whole crescent with the exact
+    -- (unsnapped) linear value-to-height scale, fed the same health value. Its fill texture's
+    -- top edge is the true fill line. (Each band's own scale is adjusted slightly by snapping
+    -- its edges to pixels, so a band is exact only within its own strip.)
+    ruler = CreateFrame("StatusBar", nil, health)
+    ruler:SetAllPoints(health)
+    ruler:SetOrientation("VERTICAL")
+    ruler:SetStatusBarTexture(INCOMING_TEXTURE)
+    ruler:GetStatusBarTexture():SetAlpha(0)
+    Unsnap(ruler:GetStatusBarTexture())
+    ruler:SetMinMaxValues(0, 1)
+    ruler:SetValue(0)
+
+    incoming = CreateFrame("StatusBar", nil, health)
+    incoming:SetFrameLevel(health:GetFrameLevel() + 3)
+    incoming:SetSize(health:GetSize())
+    incoming:SetPoint("BOTTOMLEFT", ruler:GetStatusBarTexture(), "TOPLEFT")
+    incoming:SetOrientation("VERTICAL")
+    incoming:SetStatusBarTexture(INCOMING_TEXTURE)
+    Unsnap(incoming:GetStatusBarTexture())
+    incoming:SetStatusBarColor(INCOMING_HEAL_COLOR[1], INCOMING_HEAL_COLOR[2], INCOMING_HEAL_COLOR[3],
+        INCOMING_HEAL_COLOR[4])
+    local mask = incoming:CreateMaskTexture()
+    mask:SetTexture(health.texturePath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints(health)
+    incoming:GetStatusBarTexture():AddMaskTexture(mask)
+    incoming:SetMinMaxValues(0, 1)
+    incoming:SetValue(0)
+end
+
 local function UpdateHealthMax()
     local max = UnitHealthMax("player")
     healthUsesPercent = IsSecret(max) or not max or max <= 0
     health:SetMax(healthUsesPercent and 1 or max)
+    if incoming then
+        -- Linear scale: value 0 at the shape's bottom, max at its top (bandY first / last).
+        -- span = value per full texture height. Incoming heals are in health points, so the
+        -- bar is not usable with the percent fallback.
+        local bottom, top = shape.bandY[1], shape.bandY[#shape.bandY]
+        local span = (healthUsesPercent and 1 or max) / (top - bottom)
+        ruler:SetMinMaxValues(-bottom * span, (1 - bottom) * span)
+        incoming:SetMinMaxValues(0, span)
+        incoming:SetShown(not healthUsesPercent)
+    end
 end
 
 -- Health percentage for the label. UnitHealthPercent is secret (0..1), so it can't be
@@ -207,24 +277,58 @@ if C_CurveUtil and C_CurveUtil.CreateCurve then
     end
 end
 
-local function UpdateHealth()
-    if healthUsesPercent then
-        health:SetValue(UnitHealthPercent("player", false))
-    else
-        health:SetValue(UnitHealth("player"))
-    end
-    if percentCurve then
-        local ok = pcall(health.label.SetFormattedText, health.label, "%.0f%%",
-            UnitHealthPercent("player", false, percentCurve))
-        if not ok then
-            health.label:SetText("")
+-- Each part of the health update runs on its own, so a failure in one (e.g. incoming heals)
+-- can't freeze the others. Each distinct error is printed once.
+local reportedErrors = {}
+local function Try(what, fn)
+    local ok, err = pcall(fn)
+    if not ok then
+        local message = IsSecret(err) and "<secret error>" or tostring(err)
+        if not reportedErrors[what .. message] then
+            reportedErrors[what .. message] = true
+            ns:Print(("crescents: %s failed: %s"):format(what, message))
         end
+    end
+end
+
+local function UpdateHealth()
+    Try("health", function()
+        local value -- secret: never tested for truthiness (no "a and b or c" on it)
+        if healthUsesPercent then
+            value = UnitHealthPercent("player", false)
+        else
+            value = UnitHealth("player")
+        end
+        health:SetValue(value)
+        if ruler then
+            -- Same easing as the health bands, so the incoming heal bar (hanging from the
+            -- ruler) moves with the visible fill instead of jumping ahead and opening a gap.
+            if INTERPOLATION then
+                ruler:SetValue(value, INTERPOLATION)
+            else
+                ruler:SetValue(value)
+            end
+        end
+    end)
+    Try("health label", function()
+        if percentCurve then
+            health.label:SetFormattedText("%.0f%%", UnitHealthPercent("player", false, percentCurve))
+        end
+    end)
+    if incoming then
+        Try("incoming heals", function()
+            local heals = UnitGetIncomingHeals("player")
+            if not IsSecret(heals) and heals == nil then
+                heals = 0
+            end
+            incoming:SetValue(heals)
+        end)
     end
 end
 
 -- Threat (right) -----------------------------------------------------------------
 
-local threat = CreateCrescent("TrashUIThreatCrescent", "RIGHT")
+local threat = CreateCrescent("TrashUIThreatCrescent", "RIGHT", { background = true, label = true })
 threat:SetMax(100)
 ns.threatCrescent = threat
 
@@ -297,13 +401,19 @@ events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterUnitEvent("UNIT_HEALTH", "player")
 events:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
+events:RegisterUnitEvent("UNIT_HEAL_PREDICTION", "player")
 events:RegisterEvent("UNIT_THREAT_LIST_UPDATE")
 events:RegisterEvent("UNIT_THREAT_SITUATION_UPDATE")
 
+local eventCounts = {} -- for /tui crescents debug
+
 events:SetScript("OnEvent", function(_, event)
+    eventCounts[event] = (eventCounts[event] or 0) + 1
     if event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
         health:Layout()
         threat:Layout()
+        UpdateHealthMax() -- the incoming heal bar takes its scale from the re-laid-out bands
+        UpdateHealth()
     elseif event == "PLAYER_ENTERING_WORLD" then
         inCombat = UnitAffectingCombat("player") and true or false
         health:Layout()
@@ -319,7 +429,7 @@ events:SetScript("OnEvent", function(_, event)
     elseif event == "UNIT_MAXHEALTH" then
         UpdateHealthMax()
         UpdateHealth()
-    elseif event == "UNIT_HEALTH" then
+    elseif event == "UNIT_HEALTH" or event == "UNIT_HEAL_PREDICTION" then
         UpdateHealth()
     else
         UpdateThreat()
@@ -343,8 +453,21 @@ function Crescents:OnSlashCommand(args)
             ns:Print(("crescent size on screen: %.0f x %.0f px (texture %d x %d)"):format(
                 health:GetWidth() * scale, health:GetHeight() * scale, shape.width, shape.height))
         end
+    elseif args and args:lower() == "debug" then
+        local function describe(v)
+            return IsSecret(v) and "<secret>" or tostring(v)
+        end
+        ns:Print(("crescents debug: UNIT_HEALTH x%d, UNIT_MAXHEALTH x%d, UNIT_HEAL_PREDICTION x%d"):format(
+            eventCounts.UNIT_HEALTH or 0, eventCounts.UNIT_MAXHEALTH or 0, eventCounts.UNIT_HEAL_PREDICTION or 0))
+        ns:Print(("  UnitHealth %s, UnitHealthMax %s, incoming heals %s, percent mode %s"):format(
+            describe(UnitHealth("player")), describe(UnitHealthMax("player")),
+            describe(UnitGetIncomingHeals("player")), tostring(healthUsesPercent)))
+        ns:Print("  health crescent max " .. tostring(health.max) .. ", shown " .. tostring(health:IsShown()))
+        wipe(reportedErrors) -- re-report any failure from this manual update
+        UpdateHealth()
+        ns:Print("  manual update done (any failure is printed above)")
     else
-        ns:Print("usage: /tui crescents preview")
+        ns:Print("usage: /tui crescents preview | debug")
     end
 end
 
