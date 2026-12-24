@@ -16,11 +16,11 @@ local shape = ns.CrescentShape
 
 local MEDIA = "Interface\\AddOns\\TrashUI\\Media\\"
 local DISPLAY_HEIGHT = 220                -- on-screen height of each crescent
-local CENTER_X, CENTER_Y = 0, -30          -- screen point the crescents curve around
+local CENTER_X, CENTER_Y = 0, -30         -- screen point the crescents curve around
 local SPREAD = 60                         -- extra gap: each crescent moves this far outward
 local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.8 }
-local HEALTH_COLOR = { 0.10, 0.80, 0.10 }
-local INCOMING_HEAL_COLOR = { 0.70, 1.00, 0.70, 0.35 } -- incoming heal bar above the health fill
+local HEALTH_COLOR = { 0.08, 0.64, 0.08 }
+local INCOMING_HEAL_COLOR = { 0.85, 1.00, 0.85, 0.15 } -- incoming heal bar above the health fill
 local THREAT_SECRET_COLOR = { 1.00, 0.50, 0.00 } -- when the threat status is secret
 local THREAT_UPDATE_INTERVAL = 0.2
 local LABEL_FONT_SIZE = 12                -- percentage label under each crescent's top edge
