@@ -26,9 +26,9 @@ SlashCmdList.TRASHUI = function(msg)
     end
 
     ns:Print("commands:")
-    ns:Print("  /tui melee preview  - toggle indicator preview outside combat")
+    ns:Print("  /tui melee preview  - toggle indicator preview without a target")
     ns:Print("  /tui melee debug    - print range check results for current target")
-    ns:Print("  /tui crescents preview - toggle health / threat crescents outside combat")
+    ns:Print("  /tui crescents preview - toggle the threat crescent outside combat")
     ns:Print("  /tui threat debug   - print raw threat values for current target")
     ns:Print("  /tui rage debug     - print current / max rage (warrior only)")
     ns:Print("  /tui auras scan     - print spell IDs of current auras (out of combat)")

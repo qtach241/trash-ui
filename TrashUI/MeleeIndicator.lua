@@ -1,9 +1,9 @@
 local _, ns = ...
 
--- Combat / melee range indicator.
---   Out of combat              -> hidden
---   In combat, target in melee -> green
---   In combat, otherwise       -> red (out of range, or no target)
+-- Melee range indicator, in or out of combat.
+--   No target                -> hidden
+--   Target in melee range    -> green
+--   Target out of melee range -> red
 
 local RangeCheck = LibStub("LibRangeCheck-3.0")
 
@@ -62,7 +62,6 @@ icon:SetTexture(TEXTURE)
 
 -- State -----------------------------------------------------------------------
 
-local inCombat = false
 local preview = false
 local elapsedSinceUpdate = 0
 
@@ -203,7 +202,7 @@ local function OnUpdate(_, elapsed)
 end
 
 local function Refresh()
-    if inCombat or preview then
+    if UnitExists("target") or preview then
         UpdateColor()
         frame:Show()
     else
@@ -211,26 +210,17 @@ local function Refresh()
     end
 end
 
--- OnUpdate only fires while the frame is shown, so polling stops out of combat.
+-- OnUpdate only fires while the frame is shown, so polling stops without a target.
 frame:SetScript("OnUpdate", OnUpdate)
 
 -- Events ----------------------------------------------------------------------
 
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
-frame:RegisterEvent("PLAYER_REGEN_DISABLED")
-frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 frame:RegisterEvent("PLAYER_TARGET_CHANGED")
 frame:RegisterEvent("SPELLS_CHANGED")
 
 frame:SetScript("OnEvent", function(_, event)
-    if event == "SPELLS_CHANGED" then
-        BuildMeleeSpells()
-    elseif event == "PLAYER_REGEN_DISABLED" then
-        inCombat = true
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        inCombat = false
-    elseif event == "PLAYER_ENTERING_WORLD" then
-        inCombat = UnitAffectingCombat("player") and true or false
+    if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
         BuildMeleeSpells()
     end
     Refresh()
