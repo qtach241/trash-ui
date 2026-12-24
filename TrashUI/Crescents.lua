@@ -17,7 +17,11 @@ local shape = ns.CrescentShape
 local MEDIA = "Interface\\AddOns\\TrashUI\\Media\\"
 local DISPLAY_HEIGHT = 220                -- on-screen height of each crescent
 local CENTER_X, CENTER_Y = 0, 0           -- screen point the crescents curve around
-local BAND_OVERLAP = 1                    -- px each band extends upward, to avoid seams
+local SPREAD = 20                         -- extra gap: each crescent moves this far outward
+-- px each band extends upward. Keep 0: an overlap draws the shape's soft (semi-transparent)
+-- edge pixels twice on the overlapping row, leaving darker specks along the edge at every band
+-- boundary. Adjacent bands share their boundary exactly, so there is no seam without it.
+local BAND_OVERLAP = 0
 local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.5 }
 local HEALTH_COLOR = { 0.10, 0.80, 0.10 }
 local THREAT_SECRET_COLOR = { 1.00, 0.50, 0.00 } -- when the threat status is secret
@@ -35,6 +39,16 @@ local INTERPOLATION = Enum.StatusBarInterpolation and Enum.StatusBarInterpolatio
 
 local function IsSecret(v)
     return issecretvalue ~= nil and issecretvalue(v)
+end
+
+-- The crescent is a background plus 32 stacked band textures. With the default pixel
+-- snapping, each one is nudged to whole pixels separately, which makes the edges look stepped
+-- and jittery. Draw them unsnapped so the bands line up exactly.
+local function Unsnap(texture)
+    if texture.SetSnapToPixelGrid then
+        texture:SetSnapToPixelGrid(false)
+        texture:SetTexelSnappingBias(0)
+    end
 end
 
 -- Crescent widget --------------------------------------------------------------
@@ -79,15 +93,17 @@ local function CreateCrescent(name, side)
     local frame = CreateFrame("Frame", name, UIParent)
     frame:SetSize(width, height)
     frame:SetFrameStrata("MEDIUM")
-    -- Place the arc's circle center on (CENTER_X, CENTER_Y).
+    -- Place the arc's circle center on (CENTER_X, CENTER_Y), then push it SPREAD outward.
     local centerX = side == "LEFT" and shape.centerX or (1 - shape.centerX)
     frame:SetPoint("BOTTOMLEFT", UIParent, "CENTER",
-        CENTER_X - centerX * width, CENTER_Y - shape.centerY * height)
+        CENTER_X + (side == "LEFT" and -SPREAD or SPREAD) - centerX * width,
+        CENTER_Y - shape.centerY * height)
 
     local background = frame:CreateTexture(nil, "BACKGROUND")
     background:SetTexture(texture)
     background:SetAllPoints()
     background:SetVertexColor(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_COLOR[3], BACKGROUND_COLOR[4])
+    Unsnap(background)
 
     frame.bands = {}
     local bandY = shape.bandY
@@ -104,6 +120,7 @@ local function CreateCrescent(name, side)
         bar:SetAllPoints(frame)
         bar:SetOrientation("VERTICAL")
         bar:SetStatusBarTexture(texture)
+        Unsnap(bar:GetStatusBarTexture())
         bar:SetMinMaxValues(0, 1)
         bar:SetValue(0)
 
@@ -237,6 +254,14 @@ function Crescents:OnSlashCommand(args)
         preview = not preview
         ns:Print("crescents preview " .. (preview and "on" or "off"))
         UpdateVisibility()
+        if preview then
+            -- On-screen size in physical pixels (see PixelUtil.GetPixelToUIUnitFactor), to size
+            -- the texture to match.
+            local _, physicalHeight = GetPhysicalScreenSize()
+            local scale = health:GetEffectiveScale() * physicalHeight / 768
+            ns:Print(("crescent size on screen: %.0f x %.0f px (texture %d x %d)"):format(
+                health:GetWidth() * scale, health:GetHeight() * scale, shape.width, shape.height))
+        end
     else
         ns:Print("usage: /tui crescents preview")
     end
