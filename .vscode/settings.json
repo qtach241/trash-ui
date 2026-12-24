@@ -18,7 +18,8 @@
         "CooldownFrame_Set",
         "StanceBar",
         "KeybindFrames_InQuickKeybindMode",
-        "InputUtil"
+        "InputUtil",
+        "RAID_CLASS_COLORS"
     ],
     "Lua.runtime.builtin": {
         "basic": "disable",

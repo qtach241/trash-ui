@@ -26,6 +26,7 @@ local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.5 }
 local TEXT_PADDING = 4
 local TEXT_SIZE = 14 -- GameFontHighlight default is 12
 local TICK_COLOR = { 1.0, 1.0, 1.0, 0.8 }
+local BORDER_COLOR = { 0.0, 0.0, 0.0, 1.0 }
 local TICK_WIDTH = 1
 local DEFAULT_MAX_RAGE = 100
 
@@ -60,6 +61,35 @@ background:SetColorTexture(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_
 local overlay = CreateFrame("Frame", nil, bar)
 overlay:SetAllPoints()
 overlay:SetFrameLevel(bar:GetFrameLevel() + 1)
+
+-- 1 physical pixel border just outside the bar, so the fill area is unchanged.
+local borders = {}
+for i = 1, 4 do
+    local edge = overlay:CreateTexture(nil, "BORDER")
+    edge:SetColorTexture(BORDER_COLOR[1], BORDER_COLOR[2], BORDER_COLOR[3], BORDER_COLOR[4])
+    borders[i] = edge
+end
+
+local function LayoutBorder()
+    local _, physicalHeight = GetPhysicalScreenSize()
+    local px = 768 / physicalHeight / bar:GetEffectiveScale()
+    local top, bottom, left, right = borders[1], borders[2], borders[3], borders[4]
+    for _, edge in ipairs(borders) do
+        edge:ClearAllPoints()
+    end
+    top:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", -px, 0)
+    top:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", px, 0)
+    top:SetHeight(px)
+    bottom:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", -px, 0)
+    bottom:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", px, 0)
+    bottom:SetHeight(px)
+    left:SetPoint("TOPRIGHT", bar, "TOPLEFT", 0, 0)
+    left:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", 0, 0)
+    left:SetWidth(px)
+    right:SetPoint("TOPLEFT", bar, "TOPRIGHT", 0, 0)
+    right:SetPoint("BOTTOMLEFT", bar, "BOTTOMRIGHT", 0, 0)
+    right:SetWidth(px)
+end
 
 local ticks = {}
 for i in ipairs(BREAKPOINTS) do
@@ -155,9 +185,14 @@ bar:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
 bar:RegisterUnitEvent("UNIT_MAXPOWER", "player")
 bar:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
 bar:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
+bar:RegisterEvent("UI_SCALE_CHANGED")
+bar:RegisterEvent("DISPLAY_SIZE_CHANGED")
 
 bar:SetScript("OnEvent", function(_, event, _, powerToken)
-    if event == "PLAYER_ENTERING_WORLD" then
+    if event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+        LayoutBorder()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        LayoutBorder()
         UpdateMax()
         UpdateValue()
         UpdateColor()

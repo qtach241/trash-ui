@@ -52,7 +52,7 @@ SHADE = 0.78
 # Edge softness, in pixels of the saved texture (about screen pixels): the outline fades out
 # over this distance instead of one pixel. A hard, flat, saturated edge shows its pixel
 # staircase; a slight feather hides it. 0 = plain antialiasing only.
-FEATHER = 0.7
+FEATHER = 1.0
 
 # How values map onto the shape:
 #   "height" = the fill line rises evenly from the shape's bottom to its top (20% = the lowest
