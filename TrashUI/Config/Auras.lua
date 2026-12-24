@@ -21,16 +21,22 @@ local _, ns = ...
 --   spellIds  REQUIRED. Every spell ID that counts as this aura (all ranks).
 --             Forever uses its own spell IDs: get them in game with
 --             `/tui auras scan` while the aura is up, out of combat.
+--   filter    optional, overrides the row's filter for this aura only, e.g.
+--             "HARMFUL" on a "HARMFUL|PLAYER" row to show anyone's copy of a
+--             shared debuff such as Sunder Armor
 --   glow      optional glow while the aura is active:
 --               "proc"       Blizzard's action button proc glow (also: true)
 --               "autocast"   Blizzard's pet autocast sparkles
+--   fullStacks       optional stack count: the proc glow shows only at this many
+--                    stacks or more (e.g. 5 for Sunder Armor)
 --   flash     optional, true: one-shot flash when the aura is gained
---   sound     optional, SOUNDKIT id: played when the aura is gained
---             (experimental, may be blocked in combat by the client)
+--
+-- Sounds are not possible: the client refuses addon scripts on aura icons.
 --
 -- Every icon shows the remaining duration centered (if it has one), the stack
--- count bottom right (if it stacks), and an orange border while in its
--- pandemic refresh window.
+-- count bottom right (if it stacks), a cooldown sweep, and Blizzard's cooldown
+-- manager pandemic effect (a flash on entering the refresh window, then a
+-- looping border while in it).
 
 ns.AuraConfig = {
     layout = {
@@ -59,8 +65,10 @@ ns.AuraConfig = {
                 unit = "target",
                 filter = "HARMFUL|PLAYER",
                 auras = {
-                    -- { name = "Sunder Armor", spellIds = { } },
-                    -- { name = "Rend",         spellIds = { } },
+                    -- Shared debuff: one stack per target that any warrior builds, so
+                    -- show anyone's copy, not just your own.
+                    { name = "Sunder Armor", spellIds = { 11597, 11596, 8380, 7405, 7386 },
+                      filter = "HARMFUL", fullStacks = 5 },
                 },
             },
         },

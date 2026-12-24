@@ -9,8 +9,8 @@ local _, ns = ...
 -- buttons; Blizzard's secure code decides which auras are shown and fills in icon, duration
 -- text, stack count and pandemic state.
 --
--- Each configured aura is its own aura group (maxFrameCount 1) so it can carry its own glow /
--- flash / sound decorations. All groups in a row share one container, whose built-in flow
+-- Each configured aura is its own aura group (maxFrameCount 1) so it can carry its own
+-- glow / flash decorations. All groups in a row share one container, whose built-in flow
 -- layout places the visible icons left to right in config order and resizes the container to
 -- fit. The container is anchored by its TOP to the resource bar, so the row grows outward
 -- from the center.
@@ -23,8 +23,6 @@ local rows = config and config.classes and config.classes[playerClass]
 
 local AuraGroups = ns:RegisterModule("auras", {})
 
-local GLOW_TEXTURE = "Interface\\Buttons\\UI-ActionButton-Border"
-local PANDEMIC_COLOR = { 1.0, 0.5, 0.0 }
 local PROC_GLOW_ATLASES = {
     proc = "UI-HUD-ActionBar-Proc-Loop-Flipbook",
 }
@@ -41,15 +39,96 @@ local function SetFontSize(fontString, size)
     fontString:SetFont(path, size, flags)
 end
 
--- Glow-style border texture centered on the button, sized relative to it.
-local function CreateBorderGlow(button, size, color)
-    local tex = button:CreateTexture(nil, "OVERLAY")
-    tex:SetTexture(GLOW_TEXTURE)
-    tex:SetBlendMode("ADD")
-    tex:SetVertexColor(color[1], color[2], color[3])
-    tex:SetSize(size * 1.8, size * 1.8)
-    tex:SetPoint("CENTER", button, "CENTER")
-    return tex
+-- Pandemic effect from Blizzard's cooldown manager. Mirrors CooldownPandemicFXTemplate
+-- (Blizzard_CooldownViewer/PandemicAlertAnimation.xml, forever branch): a pandemic border plus
+-- three glow waves masked to it, each scaling up and fading in turn on a 5s loop. The holder
+-- is a pandemic region, so Blizzard shows it only while the aura is in its pandemic window,
+-- and the loop is a pandemic-active animation (started on entering the window, stopped on
+-- leaving). The cooldown manager anchors it 6px outside its 50px icons; scaled to our size.
+-- The waves rest at alpha 0 so they are invisible whenever the loop is not running.
+local PANDEMIC_WAVES = { "UI-CooldownManager-PandemicFX-Icon01",
+    "UI-CooldownManager-PandemicFX-Icon02", "UI-CooldownManager-PandemicFX-Icon03" }
+
+local function AddPandemicEffect(button, size, frameLevel)
+    local pad = 6 * size / 50
+
+    local holder = CreateFrame("Frame", nil, button)
+    holder:SetPoint("TOPLEFT", -pad, pad)
+    holder:SetPoint("BOTTOMRIGHT", pad, -pad)
+    holder:SetFrameLevel(frameLevel)
+    holder:Hide()
+
+    local border = holder:CreateTexture(nil, "ARTWORK")
+    border:SetAtlas("UI-CooldownManager-PandemicBorder")
+    border:SetAllPoints()
+
+    local mask = holder:CreateMaskTexture()
+    mask:SetAtlas("UI-CooldownManager-PandemicBorder-Mask", false, nil, nil,
+        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints()
+
+    local group = holder:CreateAnimationGroup()
+    group:SetLooping("REPEAT")
+    for i, atlas in ipairs(PANDEMIC_WAVES) do
+        local wave = holder:CreateTexture(nil, "ARTWORK", nil, 1)
+        wave:SetAtlas(atlas)
+        wave:SetAllPoints()
+        wave:SetAlpha(0)
+        wave:AddMaskTexture(mask)
+
+        local start = (i - 1) * 1.5
+        local scale = group:CreateAnimation("Scale")
+        scale:SetTarget(wave)
+        scale:SetScaleFrom(0.25, 0.25)
+        scale:SetScaleTo(1.5, 1.5)
+        scale:SetDuration(2)
+        scale:SetStartDelay(start)
+        scale:SetSmoothing("IN_OUT")
+        -- fade in 0.5s, hold 1s, fade out 0.5s
+        for _, step in ipairs({ { 0, 1, 0.5, 0 }, { 1, 1, 1, 0.5 }, { 1, 0, 0.5, 1.5 } }) do
+            local alpha = group:CreateAnimation("Alpha")
+            alpha:SetTarget(wave)
+            alpha:SetFromAlpha(step[1])
+            alpha:SetToAlpha(step[2])
+            alpha:SetDuration(step[3])
+            alpha:SetStartDelay(start + step[4])
+            alpha:SetSmoothing("IN_OUT")
+        end
+    end
+
+    button:AddPandemicRegion(holder)
+    button:AddPandemicActiveAnimation(group)
+end
+
+-- One-shot flash when the aura enters its pandemic window: the cooldown manager's "cooldown
+-- ready" flash (CooldownFlash in Blizzard_CooldownViewer/CooldownViewer.xml): the action bar
+-- GCD flipbook, 11x2, 22 frames over 0.75s, over the icon. The texture rests at alpha 0 and is
+-- raised to 1 while the animation runs.
+local function AddPandemicFlash(button, frameLevel)
+    local holder = CreateFrame("Frame", nil, button)
+    holder:SetAllPoints()
+    holder:SetFrameLevel(frameLevel)
+
+    local flipbook = holder:CreateTexture(nil, "ARTWORK")
+    flipbook:SetAtlas("UI-HUD-ActionBar-GCD-Flipbook")
+    flipbook:SetAllPoints()
+    flipbook:SetAlpha(0)
+
+    local group = flipbook:CreateAnimationGroup()
+    local show = group:CreateAnimation("Alpha")
+    show:SetFromAlpha(1)
+    show:SetToAlpha(1)
+    show:SetDuration(0.75)
+    show:SetOrder(1)
+    local play = group:CreateAnimation("FlipBook")
+    play:SetFlipBookRows(11)
+    play:SetFlipBookColumns(2)
+    play:SetFlipBookFrames(22)
+    play:SetFlipBookFrameWidth(0)
+    play:SetFlipBookFrameHeight(0)
+    play:SetDuration(0.75)
+    play:SetOrder(1)
+    button:AddPandemicEnterAnimation(group)
 end
 
 -- The autocast corner art is one texture stretched over the button. To make the corners
@@ -143,8 +222,9 @@ end
 -- burst is left out because the container replays shown animations on every full rebuild.
 -- The texture rests at alpha 0 (a still flipbook shows the whole sprite sheet); the group's
 -- first step raises it to 1, and stopping the group (aura gone) drops it back to 0.
-local function AddProcGlow(button, size, atlas, frameLevel)
-    local holder = CreateFrame("Frame", nil, button)
+-- parent defaults to the button; the full-stacks marker passes its own frame instead.
+local function AddProcGlow(button, size, atlas, frameLevel, parent)
+    local holder = CreateFrame("Frame", nil, parent or button)
     holder:SetSize(size * 1.4, size * 1.4)
     holder:SetPoint("CENTER", button, "CENTER")
     holder:SetFrameLevel(frameLevel)
@@ -172,6 +252,25 @@ local function AddProcGlow(button, size, atlas, frameLevel)
     button:AddAuraShownAnimation(group)
 end
 
+-- Full-stacks marker (fullStacks = N): a proc glow that shows only at N or more stacks.
+-- Stack counts are secret in combat, so the check has to happen in Blizzard's code: the
+-- button's application bar is a StatusBar that Blizzard shows only while the stack count is
+-- at least its minApplications. With min = max = N, it is shown exactly at N+ stacks. The bar
+-- draws nothing itself (no bar texture); it only carries the glow as a child, so the glow is
+-- visible whenever the bar is. The glow animation itself runs whenever the aura is shown.
+-- No sound is possible here: the client refuses script handlers on any frame inside an aura
+-- button ("blocked by secret aspects"), in or out of combat.
+local function AddFullStacksMarker(button, aura, size, frameLevel)
+    local marker = CreateFrame("StatusBar", nil, button)
+    marker:SetAllPoints()
+    marker:SetFrameLevel(frameLevel)
+    marker:Hide()
+
+    AddProcGlow(button, size, PROC_GLOW_ATLASES.proc, frameLevel, marker)
+
+    button:SetApplicationBar(marker, { minApplications = aura.fullStacks, maxApplications = aura.fullStacks })
+end
+
 local function DecorateButton(button, aura, size)
     button:SetSize(size, size)
 
@@ -189,6 +288,7 @@ local function DecorateButton(button, aura, size)
     local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
     cooldown:SetAllPoints(icon)
     cooldown:SetDrawEdge(false)
+    cooldown:SetReverse(true) -- buff style: starts lit, darkens as the aura runs out
     cooldown:SetHideCountdownNumbers(true) -- we draw our own centered text
     button:SetDurationCooldown(cooldown)
 
@@ -208,8 +308,13 @@ local function DecorateButton(button, aura, size)
     SetFontSize(count, COUNT_FONT_SIZE)
     button:SetApplicationCount(count)
 
-    local pandemic = CreateBorderGlow(button, size, PANDEMIC_COLOR)
-    button:AddPandemicRegion(pandemic)
+    -- Pandemic window: cooldown manager border + waves, and a flash on entering it.
+    AddPandemicEffect(button, size, cooldown:GetFrameLevel() + 1)
+    AddPandemicFlash(button, cooldown:GetFrameLevel() + 1)
+
+    if aura.fullStacks then
+        AddFullStacksMarker(button, aura, size, cooldown:GetFrameLevel() + 1)
+    end
 
     if aura.glow then
         local style = aura.glow == true and "proc" or aura.glow
@@ -224,31 +329,23 @@ local function DecorateButton(button, aura, size)
         end
     end
 
-    if aura.flash or aura.sound then
+    if aura.flash then
         local flash = button:CreateTexture(nil, "OVERLAY")
         flash:SetAllPoints()
         flash:SetColorTexture(1, 1, 1, 1)
         flash:SetBlendMode("ADD")
         flash:SetAlpha(0)
         local group = flash:CreateAnimationGroup()
-        local peak = aura.flash and 0.8 or 0
         local fadeIn = group:CreateAnimation("Alpha")
         fadeIn:SetFromAlpha(0)
-        fadeIn:SetToAlpha(peak)
+        fadeIn:SetToAlpha(0.8)
         fadeIn:SetDuration(0.12)
         fadeIn:SetOrder(1)
         local fadeOut = group:CreateAnimation("Alpha")
-        fadeOut:SetFromAlpha(peak)
+        fadeOut:SetFromAlpha(0.8)
         fadeOut:SetToAlpha(0)
         fadeOut:SetDuration(0.35)
         fadeOut:SetOrder(2)
-        if aura.sound then
-            -- Experimental: the client may deny tainted scripts on aura-managed objects while
-            -- auras are secret, in which case no sound plays.
-            group:SetScript("OnPlay", function()
-                PlaySound(aura.sound)
-            end)
-        end
         button:AddAuraShownAnimation(group)
     end
 end
@@ -280,7 +377,7 @@ local function CreateRow(rowIndex, row, anchor)
             ns:Print(("auras: '%s' has no spellIds, skipped"):format(tostring(aura.name or i)))
         else
             local initError
-            container:AddAuraGroup(("aura%d"):format(i), row.filter, {
+            container:AddAuraGroup(("aura%d"):format(i), aura.filter or row.filter, {
                 maxFrameCount = 1,
                 candidateFilters = { includeSpellIDs = include },
                 layout = { elementSpacing = layout.spacing, groupSpacing = layout.spacing },
