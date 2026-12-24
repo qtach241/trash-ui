@@ -34,6 +34,30 @@ local containers = {} -- { container = frame, unit = string }
 
 -- Button decoration ----------------------------------------------------------------
 
+-- Duration text without units: "10" rather than "10 s"; a minute or more shows "2m".
+-- The duration is secret in combat, so formatting happens in Blizzard's code: a numeric
+-- rule formatter (C_StringUtil.CreateNumericRuleFormatter) handed to SetDurationText.
+-- Rounds up, like Blizzard's own countdowns. Falls back to Blizzard's default text if the
+-- formatter cannot be created.
+local function CreateDurationTextOptions()
+    local ok, formatter = pcall(function()
+        local up = Enum.NumericRuleFormatRounding.Up
+        local f = C_StringUtil.CreateNumericRuleFormatter()
+        f:SetBreakpoints({
+            { threshold = 0, step = 1, rounding = up, format = "%d" },
+            { threshold = 60, format = "%dm", components = { { div = 60, step = 1, rounding = up } } },
+        })
+        return f
+    end)
+    if ok and formatter then
+        return { textFormatter = formatter }
+    end
+    ns:Print("auras: plain duration text unavailable, using default: " .. tostring(formatter))
+    return nil
+end
+
+local DURATION_TEXT_OPTIONS = CreateDurationTextOptions()
+
 local function SetFontSize(fontString, size)
     local path, _, flags = fontString:GetFont()
     fontString:SetFont(path, size, flags)
@@ -301,7 +325,7 @@ local function DecorateButton(button, aura, size)
     local duration = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
     duration:SetPoint("CENTER", button, "CENTER")
     SetFontSize(duration, DURATION_FONT_SIZE)
-    button:SetDurationText(duration)
+    button:SetDurationText(duration, DURATION_TEXT_OPTIONS)
 
     local count = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
     count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
