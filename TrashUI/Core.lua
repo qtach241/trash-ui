@@ -13,6 +13,45 @@ function ns:RegisterModule(name, module)
     return module
 end
 
+-- Size of one physical screen pixel in a frame's coordinate units
+-- (see PixelUtil.GetPixelToUIUnitFactor).
+function ns.PixelSize(frame)
+    local _, physicalHeight = GetPhysicalScreenSize()
+    return 768 / physicalHeight / frame:GetEffectiveScale()
+end
+
+-- Adds a 1 physical pixel border just outside `frame` (the frame's own area is unchanged),
+-- drawn with textures on `holder`, a child frame that draws above the frame's contents.
+-- Returns a function that lays the border out: call it on login and whenever the UI scale
+-- or display size changes.
+function ns.AddPixelBorder(frame, holder, r, g, b, a)
+    local edges = {}
+    for i = 1, 4 do
+        local edge = holder:CreateTexture(nil, "BORDER")
+        edge:SetColorTexture(r, g, b, a)
+        edges[i] = edge
+    end
+    local top, bottom, left, right = edges[1], edges[2], edges[3], edges[4]
+    return function()
+        local px = ns.PixelSize(frame)
+        for _, edge in ipairs(edges) do
+            edge:ClearAllPoints()
+        end
+        top:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", -px, 0)
+        top:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", px, 0)
+        top:SetHeight(px)
+        bottom:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", -px, 0)
+        bottom:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", px, 0)
+        bottom:SetHeight(px)
+        left:SetPoint("TOPRIGHT", frame, "TOPLEFT", 0, 0)
+        left:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 0, 0)
+        left:SetWidth(px)
+        right:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, 0)
+        right:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", 0, 0)
+        right:SetWidth(px)
+    end
+end
+
 -- Slash commands: /tui <module> [args]
 SLASH_TRASHUI1 = "/tui"
 SlashCmdList.TRASHUI = function(msg)
@@ -31,5 +70,6 @@ SlashCmdList.TRASHUI = function(msg)
     ns:Print("  /tui crescents preview - toggle both crescents with sample values")
     ns:Print("  /tui threat debug   - print raw threat values for current target")
     ns:Print("  /tui rage debug     - print current / max rage (warrior only)")
+    ns:Print("  /tui swing debug    - print the last swing timer events (warrior only)")
     ns:Print("  /tui auras scan     - print spell IDs of current auras (out of combat)")
 end

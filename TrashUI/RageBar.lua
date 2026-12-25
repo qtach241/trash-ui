@@ -63,33 +63,8 @@ overlay:SetAllPoints()
 overlay:SetFrameLevel(bar:GetFrameLevel() + 1)
 
 -- 1 physical pixel border just outside the bar, so the fill area is unchanged.
-local borders = {}
-for i = 1, 4 do
-    local edge = overlay:CreateTexture(nil, "BORDER")
-    edge:SetColorTexture(BORDER_COLOR[1], BORDER_COLOR[2], BORDER_COLOR[3], BORDER_COLOR[4])
-    borders[i] = edge
-end
-
-local function LayoutBorder()
-    local _, physicalHeight = GetPhysicalScreenSize()
-    local px = 768 / physicalHeight / bar:GetEffectiveScale()
-    local top, bottom, left, right = borders[1], borders[2], borders[3], borders[4]
-    for _, edge in ipairs(borders) do
-        edge:ClearAllPoints()
-    end
-    top:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", -px, 0)
-    top:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", px, 0)
-    top:SetHeight(px)
-    bottom:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", -px, 0)
-    bottom:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", px, 0)
-    bottom:SetHeight(px)
-    left:SetPoint("TOPRIGHT", bar, "TOPLEFT", 0, 0)
-    left:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", 0, 0)
-    left:SetWidth(px)
-    right:SetPoint("TOPLEFT", bar, "TOPRIGHT", 0, 0)
-    right:SetPoint("BOTTOMLEFT", bar, "BOTTOMRIGHT", 0, 0)
-    right:SetWidth(px)
-end
+local LayoutBorder = ns.AddPixelBorder(bar, overlay,
+    BORDER_COLOR[1], BORDER_COLOR[2], BORDER_COLOR[3], BORDER_COLOR[4])
 
 local ticks = {}
 for i in ipairs(BREAKPOINTS) do
