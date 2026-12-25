@@ -1,8 +1,9 @@
 local _, ns = ...
 
--- Cast history: a row of icons below the aura rows.
---
---   [ 5 history slots, newest on the right ] [ attempt slot, larger ]
+-- Cast history, in two parts:
+--   history       7 icons, newest on the right, sitting on the swing bar, centered. Always
+--                 shown.
+--   attempt slot  a larger button under the melee range indicator. Shown in combat only.
 --
 -- The attempt slot is a staging slot: it shows your last attempted cast, whatever came of it.
 -- It is display only (no clicks), drawn like a Blizzard action button (its icon mask and
@@ -21,8 +22,8 @@ local _, ns = ...
 --
 -- Spell IDs can be secret in combat, so they are never compared here. Casts are followed by
 -- castBarID (never secret), and the icon comes from C_Spell.GetSpellTexture, which takes a
--- secret spell ID; Texture:SetTexture takes the (possibly secret) result. Shifting the row
--- only moves those values along, never reads them.
+-- secret spell ID; Texture:SetTexture takes the (possibly secret) result. Shifting the
+-- history only moves those values along, never reads them.
 --
 -- The sweep: an animation's duration can't be secret, so the cast fill is a StatusBar (plain
 -- left-to-right fill, which crops textures correctly on this client: Docs/Bugfixes/0010)
@@ -52,15 +53,15 @@ local _, ns = ...
 --   C_Spell.GetSpellCooldownDuration(spell, ignoreGCD)  duration object for the cooldown
 --   Cooldown:SetCooldownFromDurationObject(duration)  the GCD swipe
 
-local config = ns.AuraConfig
-local _, playerClass = UnitClass("player")
-
-local SLOTS = 5
-local SIZE = 36                           -- history icon size
-local SPACING = 2                         -- px between history icons
+local SLOTS = 7
+local SIZE = 34                           -- history icon size
+-- px between history icons. Each icon has a 1 px border outside it, so at 1 neighbouring
+-- borders overlap into one shared line (like the swing bar on the rage bar); at 2 they touch
+-- (a 2 px line); above that the background shows between them.
+local SPACING = 1
 local ATTEMPT_SIZE = 42                   -- the attempt slot's size, frame ring included
-local ATTEMPT_GAP = 5                     -- px from the last history icon to the attempt slot's
-                                          -- border (or its frame, without the border)
+local STAGE_GAP = 4                       -- px from the melee range indicator to the attempt
+                                          -- slot's border (or its frame, without the border)
 local SHOW_BORDER = true                  -- Blizzard's action bar border around the attempt slot
 -- The main action bar's border offsets around its 45 px buttons (MainActionBar.xml BorderArt):
 -- left, top, right, bottom. Scaled with the button.
@@ -69,7 +70,6 @@ local BAR_BORDER = { 6, 6, 4, 5 }
 -- 29515 on _forever_, which has no 61304 (Yara: Compatibility.GcdSpellId).
 local GCD_SPELLS = { 61304, 29515 }
 local PREVIEW_GCD = 1.5                   -- preview shows a GCD swipe this long
-local ROW_GAP = 6                         -- px between the last aura row and the attempt slot
 local CASTING_DIM = 0.55                  -- icon brightness while casting
 local SWEEP_COLOR = { 1.0, 0.85, 0.45, 0.45 } -- additive fill over the icon while casting
 local INTERRUPTED_TINT = { 1.0, 0.35, 0.35 }
@@ -115,26 +115,39 @@ end
 local BORDER_LEFT, BORDER_TOP = BorderExtent(1), BorderExtent(2)
 local BORDER_RIGHT, BORDER_BOTTOM = BorderExtent(3), BorderExtent(4)
 
+-- Both parts stay below scrolling combat text (MEDIUM), like the aura rows.
 local row = CreateFrame("Frame", "TrashUICastHistory", UIParent)
--- The attempt slot is centered on the row's height and sticks out above and below it.
-row:SetSize(HISTORY_WIDTH + ATTEMPT_GAP + BORDER_LEFT + ATTEMPT_SIZE + BORDER_RIGHT, SIZE)
-row:SetFrameStrata("LOW")                 -- below scrolling combat text, like the aura rows
+row:SetSize(HISTORY_WIDTH, SIZE)
+row:SetFrameStrata("LOW")
+
+-- The attempt slot's frame: the button plus its border.
+local stage = CreateFrame("Frame", "TrashUICastStage", UIParent)
+stage:SetSize(BORDER_LEFT + ATTEMPT_SIZE + BORDER_RIGHT, BORDER_TOP + ATTEMPT_SIZE + BORDER_BOTTOM)
+stage:SetFrameStrata("LOW")
+stage:Hide()
 
 local function Layout()
-    local anchor = ns.rageBar
-    local layout = config and config.layout
-    local rows = config and config.classes and config.classes[playerClass]
+    local px = ns.PixelSize(row)
+    -- History on the swing bar: one pixel up, so the icons' 1 px border lands on the swing
+    -- bar's top border and the two read as one block (as the swing bar sits on the rage bar).
+    local base = ns.swingBar or ns.rageBar
     row:ClearAllPoints()
-    if anchor and layout then
-        -- Aura rows sit at fixed offsets below the rage bar (AuraGroups.lua CreateRow).
-        local n = rows and #rows or 0
-        -- The attempt slot (and its border) overhangs the row; keep ROW_GAP above it.
-        local overhang = (ATTEMPT_SIZE - SIZE) / 2 + BORDER_TOP
-        local y = -(layout.offsetY + n * (layout.iconSize + layout.rowSpacing) - layout.rowSpacing
-            + ROW_GAP + overhang)
-        row:SetPoint("TOP", anchor, "BOTTOM", 0, y)
+    if base then
+        row:SetPoint("BOTTOM", base, "TOP", 0, px)
     else
-        row:SetPoint("CENTER", UIParent, "CENTER", 0, -300)
+        row:SetPoint("CENTER", UIParent, "CENTER", 0, -120)
+    end
+    -- Attempt slot under the melee range indicator, the button (not the uneven border) centered.
+    local function Snap(value)
+        return math.floor(value / px + 0.5) * px
+    end
+    local gap = Snap(STAGE_GAP)
+    local centering = Snap((BORDER_LEFT - BORDER_RIGHT) / 2)
+    stage:ClearAllPoints()
+    if ns.meleeIndicator then
+        stage:SetPoint("TOP", ns.meleeIndicator, "BOTTOM", centering, -gap)
+    else
+        stage:SetPoint("TOP", UIParent, "CENTER", centering, 68 - gap) -- the indicator's bottom
     end
 end
 
@@ -178,14 +191,13 @@ end
 
 -- Attempt slot, laid out like ActionButtonTemplate (a 45 px button) scaled to ATTEMPT_SIZE:
 -- the icon fills the button under a centered 64 px icon mask (rounded corners), and the
--- 46 x 45 frame art sits on top from the top left. Its border sits ATTEMPT_GAP from the
--- history. (The mask shows about 41 of the button's 45 px, so the visible icon is a little
--- smaller than the button.) Layers, bottom to top: icon and press shade, the GCD swipe and the
--- cast sweep (child frames), the frame art (child frame, so it covers their square corners),
--- the interrupted X.
-local attemptSlot = CreateFrame("Frame", nil, row)
+-- 46 x 45 frame art sits on top from the top left. (The mask shows about 41 of the button's
+-- 45 px, so the visible icon is a little smaller than the button.) Layers, bottom to top: icon
+-- and press shade, the GCD swipe and the cast sweep (child frames), the frame art (child
+-- frame, so it covers their square corners), the interrupted X.
+local attemptSlot = CreateFrame("Frame", nil, stage)
 attemptSlot:SetSize(ATTEMPT_SIZE, ATTEMPT_SIZE)
-attemptSlot:SetPoint("LEFT", row, "LEFT", HISTORY_WIDTH + ATTEMPT_GAP + BORDER_LEFT, 0)
+attemptSlot:SetPoint("TOPLEFT", stage, "TOPLEFT", BORDER_LEFT, -BORDER_TOP)
 attemptSlot:EnableMouse(false)
 attemptSlot:Hide()
 
@@ -207,10 +219,10 @@ pressShade:SetColorTexture(0, 0, 0, 1)
 pressShade:AddMaskTexture(iconMask)
 pressShade:SetAlpha(0)
 
--- Blizzard's main action bar border, behind the button. On the row, not the slot, so the
+-- Blizzard's main action bar border, behind the button. On the stage, not the slot, so the
 -- press animation (which scales the slot) leaves it still; anchors ignore animations.
 if SHOW_BORDER then
-    local border = row:CreateTexture(nil, "BACKGROUND")
+    local border = stage:CreateTexture(nil, "BACKGROUND")
     border:SetAtlas("UI-HUD-ActionBar-Frame")
     border:SetPoint("TOPLEFT", attemptSlot, "TOPLEFT", -BORDER_LEFT, BORDER_TOP)
     border:SetPoint("BOTTOMRIGHT", attemptSlot, "BOTTOMRIGHT", BORDER_RIGHT, -BORDER_BOTTOM)
@@ -297,6 +309,7 @@ PressFade(pressFrame, 2, PRESS_UP, 1, 0, "OUT")
 local entries = {}                        -- history, newest first: { texture, state }
 local attempt                             -- { texture, state, castBarID, channel, settled }
 local preview = false
+local inCombat = false
 local saved, previewTicker, previewGcdTicker
 
 -- state: "casting", "ok", "failed" (attempt slot only: shown plainly, it plays a press) or
@@ -330,6 +343,11 @@ local function Render()
         Draw(slots[SLOTS + 1 - i], entries[i]) -- newest entry in the rightmost slot
     end
     Draw(attemptSlot, attempt)
+end
+
+-- The attempt slot shows in combat (and in preview); the history always.
+local function UpdateStageShown()
+    stage:SetShown(inCombat or preview)
 end
 
 local function Push(texture, state)
@@ -509,6 +527,10 @@ end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("UI_SCALE_CHANGED")
+events:RegisterEvent("DISPLAY_SIZE_CHANGED")
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 for event in pairs(handlers) do
     events:RegisterUnitEvent(event, "player")
@@ -517,8 +539,21 @@ end
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_ENTERING_WORLD" then
         gcdSpell = FindGcdSpell()
+        inCombat = UnitAffectingCombat("player") and true or false
         Layout()
         Render()
+        UpdateStageShown()
+        return
+    elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+        Layout()
+        return
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        inCombat = true
+        UpdateStageShown()
+        return
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        inCombat = false
+        UpdateStageShown()
         return
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         UpdateGcd()
@@ -560,13 +595,11 @@ local function TogglePreview()
     previewTicker, previewGcdTicker = nil, nil
     if preview then
         saved = { entries = entries, attempt = attempt }
-        entries = {
-            { texture = PREVIEW_ICONS[1], state = "interrupted" },
-            { texture = PREVIEW_ICONS[4], state = "ok" },
-            { texture = PREVIEW_ICONS[5], state = "ok" },
-            { texture = PREVIEW_ICONS[2], state = "ok" },
-            { texture = PREVIEW_ICONS[1], state = "ok" },
-        }
+        entries = {}
+        for i = 1, SLOTS do
+            local state = i == 1 and "interrupted" or "ok"
+            entries[i] = { texture = PREVIEW_ICONS[(i - 1) % #PREVIEW_ICONS + 1], state = state }
+        end
         attempt = { texture = PREVIEW_ICONS[3], state = "casting" }
         attemptSlot.sweep:SetValue(FULL * 0.6)
         previewTicker = C_Timer.NewTicker(PREVIEW_PRESS, PlayPress)
@@ -578,6 +611,7 @@ local function TogglePreview()
         gcdSwipe:Clear()
     end
     Render()
+    UpdateStageShown()
     ns:Print("casts preview " .. (preview
         and "on (a failed press every second, a GCD swipe every 2 s)" or "off"))
 end

@@ -51,6 +51,7 @@ local SwingBar = ns:RegisterModule("swing", {})
 -- Frame -----------------------------------------------------------------------
 
 local bar = CreateFrame("StatusBar", "TrashUISwingBar", UIParent)
+ns.swingBar = bar
 bar:SetHeight(HEIGHT)
 bar:SetFrameStrata(rageBar:GetFrameStrata())
 bar:SetStatusBarTexture(TEXTURE)
