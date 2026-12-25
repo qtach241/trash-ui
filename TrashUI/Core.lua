@@ -71,5 +71,7 @@ SlashCmdList.TRASHUI = function(msg)
     ns:Print("  /tui threat debug   - print raw threat values for current target")
     ns:Print("  /tui rage debug     - print current / max rage (warrior only)")
     ns:Print("  /tui swing debug    - print the last swing timer events (warrior only)")
+    ns:Print("  /tui slam preview   - toggle the Slam ready icon (warrior only)")
+    ns:Print("  /tui slam debug     - print the Slam cooldown state (warrior only)")
     ns:Print("  /tui auras scan     - print spell IDs of current auras (out of combat)")
 end

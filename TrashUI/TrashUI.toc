@@ -14,5 +14,6 @@ RageBar.lua
 SwingBar.lua
 CrescentShape.lua
 Crescents.lua
+SlamIcon.lua
 Config\Auras.lua
 AuraGroups.lua
