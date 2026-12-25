@@ -58,14 +58,14 @@ ns.AuraConfig = {
                     { name = "Shield Wall",    spellIds = { 871 } },
                     { name = "Last Stand",     spellIds = { 12976 } },
                     { name = "Invulnerability", spellIds = { 3169 } }, -- Limited Invulnerability Potion
-                    { name = "Recklessness",   spellIds = { 1719 }, glow = "proc" },
+                    { name = "Recklessness",   spellIds = { 1719 }, glow = "autocast" },
+                    { name = "Elune's Light",  spellIds = { 1259799 }, glow = "autocast" },
                     { name = "Bloodthrill",    spellIds = { 1289681 }, glow = "proc" },
                     { name = "Sweeping Strikes", spellIds = { 12292 } },
                     { name = "Flurry",         spellIds = { 12966 } },
                     { name = "Enrage",         spellIds = { 12880 } },
                     { name = "Holy Strength",  spellIds = { 20007 }, maxCount = 2 }, -- Crusader, one per weapon
                     { name = "Destiny",        spellIds = { 17152 } },
-                    { name = "Elune's Light",  spellIds = { 1259799 }, glow = "autocast" },
                 },
             },
             {
