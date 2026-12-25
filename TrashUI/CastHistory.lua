@@ -1,0 +1,501 @@
+local _, ns = ...
+
+-- Cast history: a row of icons below the aura rows.
+--
+--   [ 5 history slots, newest on the right ] [ attempt slot, larger ]
+--
+-- The attempt slot is a staging slot: it shows your last attempted cast, whatever came of it.
+-- It is display only (no clicks), drawn like a Blizzard action button (its icon mask and
+-- frame art) because it stands for a button press. While a cast-time spell (Slam) is casting
+-- it is darkened, its frame turns to the gold pushed frame, and a fill sweeps left to right
+-- across it as the cast progresses. A press that fails (nearly always a spell pressed while
+-- on cooldown, when spamming) plays a button press on it (it shrinks to PRESS_SCALE, dims and
+-- flashes the pushed frame, then springs back) and goes no further. Casts that cost time move
+-- on into the history:
+--   success       the plain icon
+--   interrupted   red-tinted icon with a bold red X: you started it and it was broken off
+-- A new entry goes in on the right and the others shift one slot left (no slide animation in
+-- this version).
+--
+-- Spell IDs can be secret in combat, so they are never compared here. Casts are followed by
+-- castBarID (never secret), and the icon comes from C_Spell.GetSpellTexture, which takes a
+-- secret spell ID; Texture:SetTexture takes the (possibly secret) result. Shifting the row
+-- only moves those values along, never reads them.
+--
+-- The sweep: an animation's duration can't be secret, so the cast fill is a StatusBar (plain
+-- left-to-right fill, which crops textures correctly on this client: Docs/Bugfixes/0010)
+-- whose value is set every frame from UnitCastingDuration("player"):GetElapsedPercent();
+-- SetValue takes secrets.
+--
+-- APIs (forever API documentation):
+--   UNIT_SPELLCAST_START / _SUCCEEDED / _FAILED / _INTERRUPTED / _CHANNEL_START
+--       (unit, castGUID, spellID, ..., castBarID)  spellID secret when restricted,
+--       castBarID never secret. FAILED_QUIET (silent rejections) is ignored.
+--   C_Spell.GetSpellTexture(spellID)      SecretArguments AllowedWhenTainted
+--   Texture:SetTexture(asset)             SecretArguments AllowedWhenTainted
+--   UnitCastingDuration / UnitChannelDuration (unit)  duration object, secret returns
+--   StatusBar:SetValue(value)             SecretArguments AllowedWhenTainted
+--   AnimationGroup / Scale (SetScale) / Alpha  the failed-press animation
+--   Atlases UI-HUD-ActionBar-IconFrame, -IconFrame-Down (pushed) and -IconFrame-Mask, as
+--       ActionButtonTemplate uses them (Blizzard_ActionBar, forever branch)
+
+local config = ns.AuraConfig
+local _, playerClass = UnitClass("player")
+
+local SLOTS = 5
+local SIZE = 36                           -- history icon size
+local SPACING = 2                         -- px between history icons
+local ATTEMPT_SIZE = 42                   -- the attempt slot's size, frame ring included
+local ATTEMPT_GAP = 2                     -- px from the last history icon to the button's frame
+local ROW_GAP = 6                         -- px between the last aura row and the attempt slot
+local CASTING_DIM = 0.55                  -- icon brightness while casting
+local SWEEP_COLOR = { 1.0, 0.85, 0.45, 0.45 } -- additive fill over the icon while casting
+local INTERRUPTED_TINT = { 1.0, 0.35, 0.35 }
+local X_COLOR = { 1.0, 0.15, 0.10, 1 }
+local X_WIDTH = 3
+local DEBUG_EVENTS = 12                   -- cast events kept for /tui casts debug
+local SETTLE_WINDOW = 0.3                 -- s after a cast ends in which its repeat events
+                                          -- (FAILED after INTERRUPTED, ...) are ignored
+-- Failed press: shrink to PRESS_SCALE and dim to PRESS_DIM brightness over PRESS_DOWN s, then
+-- spring back over PRESS_UP s. Short and calm, so mashing a key reads as a tapping button.
+local PRESS_SCALE = 0.85
+local PRESS_DIM = 0.55
+local PRESS_DOWN, PRESS_UP = 0.04, 0.10
+local PREVIEW_PRESS = 1                   -- preview presses the attempt slot every this many s
+local PREVIEW_ICONS = { 132155, 132355, 132340, 132223, 132369 } -- Rend, MS, Slam, OP, WW
+
+local GetSpellTexture = C_Spell and C_Spell.GetSpellTexture
+local CreateDuration = C_DurationUtil and C_DurationUtil.CreateDuration
+
+local function IsSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v)
+end
+
+-- The documentation calls GetElapsedPercent "a percentage value" without saying whether it
+-- runs 0..1 or 0..100. Measure it once on a duration of our own (never secret) at 50%.
+local FULL = 1
+if CreateDuration then
+    local probe = CreateDuration()
+    probe:SetTimeFromStart(GetTime() - 1, 2)
+    local ok, half = pcall(probe.GetElapsedPercent, probe)
+    if ok and not IsSecret(half) and type(half) == "number" and half > 1.5 then
+        FULL = 100
+    end
+end
+
+-- Frames --------------------------------------------------------------------------
+
+local HISTORY_WIDTH = SLOTS * SIZE + (SLOTS - 1) * SPACING
+
+local row = CreateFrame("Frame", "TrashUICastHistory", UIParent)
+-- The attempt slot is centered on the row's height and sticks out above and below it.
+row:SetSize(HISTORY_WIDTH + ATTEMPT_GAP + ATTEMPT_SIZE, SIZE)
+row:SetFrameStrata("LOW")                 -- below scrolling combat text, like the aura rows
+
+local function Layout()
+    local anchor = ns.rageBar
+    local layout = config and config.layout
+    local rows = config and config.classes and config.classes[playerClass]
+    row:ClearAllPoints()
+    if anchor and layout then
+        -- Aura rows sit at fixed offsets below the rage bar (AuraGroups.lua CreateRow).
+        local n = rows and #rows or 0
+        -- The attempt slot overhangs the row by half the size difference; keep ROW_GAP above it.
+        local overhang = (ATTEMPT_SIZE - SIZE) / 2
+        local y = -(layout.offsetY + n * (layout.iconSize + layout.rowSpacing) - layout.rowSpacing
+            + ROW_GAP + overhang)
+        row:SetPoint("TOP", anchor, "BOTTOM", 0, y)
+    else
+        row:SetPoint("CENTER", UIParent, "CENTER", 0, -300)
+    end
+end
+
+local function CreateX(parent, angle, size)
+    local line = parent:CreateTexture(nil, "OVERLAY")
+    line:SetColorTexture(X_COLOR[1], X_COLOR[2], X_COLOR[3], X_COLOR[4])
+    line:SetSize(size * 0.95, X_WIDTH)
+    line:SetPoint("CENTER")
+    line:SetRotation(math.rad(angle))
+    return line
+end
+
+-- History slot: a square icon with a 1 px black border. x: its left edge in the row.
+local function CreateHistorySlot(x)
+    local slot = CreateFrame("Frame", nil, row)
+    slot:SetSize(SIZE, SIZE)
+    slot:SetPoint("LEFT", row, "LEFT", x, 0)
+
+    local border = slot:CreateTexture(nil, "BACKGROUND")
+    border:SetColorTexture(0, 0, 0, 1)
+    border:SetPoint("TOPLEFT", -1, 1)
+    border:SetPoint("BOTTOMRIGHT", 1, -1)
+
+    slot.icon = slot:CreateTexture(nil, "ARTWORK")
+    slot.icon:SetAllPoints()
+    slot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    local marks = CreateFrame("Frame", nil, slot)
+    marks:SetAllPoints()
+    marks:SetFrameLevel(slot:GetFrameLevel() + 2)
+    slot.x = { CreateX(marks, 45, SIZE), CreateX(marks, -45, SIZE) }
+
+    slot:Hide()
+    return slot
+end
+
+local slots = {}                          -- history, slots[1] is the leftmost
+for i = 1, SLOTS do
+    slots[i] = CreateHistorySlot((i - 1) * (SIZE + SPACING))
+end
+
+-- Attempt slot, laid out like ActionButtonTemplate (a 45 px button) scaled to ATTEMPT_SIZE:
+-- the icon fills the button under a centered 64 px icon mask (rounded corners), and the
+-- 46 x 45 frame art sits on top from the top left. It sits ATTEMPT_GAP from the history. (The
+-- mask shows about 41 of the button's 45 px, so the visible icon is a little smaller than the
+-- button.) Layers, bottom to top: icon and press shade, the cast sweep (child frame), the
+-- frame art (child frame, so it covers the sweep's square corners), the interrupted X.
+local BUTTON_SCALE = ATTEMPT_SIZE / 45
+local attemptSlot = CreateFrame("Frame", nil, row)
+attemptSlot:SetSize(ATTEMPT_SIZE, ATTEMPT_SIZE)
+attemptSlot:SetPoint("LEFT", row, "LEFT", HISTORY_WIDTH + ATTEMPT_GAP, 0)
+attemptSlot:EnableMouse(false)
+attemptSlot:Hide()
+
+local iconMask = attemptSlot:CreateMaskTexture()
+iconMask:SetAtlas("UI-HUD-ActionBar-IconFrame-Mask")
+iconMask:SetSize(64 * BUTTON_SCALE, 64 * BUTTON_SCALE)
+iconMask:SetPoint("CENTER")
+
+attemptSlot.icon = attemptSlot:CreateTexture(nil, "ARTWORK")
+attemptSlot.icon:SetAllPoints()
+attemptSlot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+attemptSlot.icon:AddMaskTexture(iconMask)
+
+-- Failed-press dimming: a black overlay whose alpha rises and falls (it rests at 0), so the
+-- slot's own alpha is never touched.
+local pressShade = attemptSlot:CreateTexture(nil, "ARTWORK", nil, 1)
+pressShade:SetAllPoints(attemptSlot.icon)
+pressShade:SetColorTexture(0, 0, 0, 1)
+pressShade:AddMaskTexture(iconMask)
+pressShade:SetAlpha(0)
+
+local sweep = CreateFrame("StatusBar", nil, attemptSlot)
+sweep:SetAllPoints()
+sweep:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+sweep:GetStatusBarTexture():SetBlendMode("ADD")
+sweep:SetStatusBarColor(SWEEP_COLOR[1], SWEEP_COLOR[2], SWEEP_COLOR[3], SWEEP_COLOR[4])
+sweep:SetMinMaxValues(0, FULL)
+sweep:SetValue(0)
+sweep:Hide()
+attemptSlot.sweep = sweep
+
+local art = CreateFrame("Frame", nil, attemptSlot)
+art:SetAllPoints()
+art:SetFrameLevel(sweep:GetFrameLevel() + 1)
+local function FrameArt(atlas)
+    local texture = art:CreateTexture(nil, "OVERLAY")
+    texture:SetAtlas(atlas)
+    texture:SetSize(46 * BUTTON_SCALE, 45 * BUTTON_SCALE)
+    texture:SetPoint("TOPLEFT")
+    return texture
+end
+FrameArt("UI-HUD-ActionBar-IconFrame")
+local castingFrame = FrameArt("UI-HUD-ActionBar-IconFrame-Down") -- shown while casting
+castingFrame:Hide()
+local pressFrame = FrameArt("UI-HUD-ActionBar-IconFrame-Down")   -- flashed by a failed press
+pressFrame:SetAlpha(0)
+attemptSlot.castingFrame = castingFrame
+
+local attemptMarks = CreateFrame("Frame", nil, attemptSlot)
+attemptMarks:SetAllPoints()
+attemptMarks:SetFrameLevel(art:GetFrameLevel() + 1)
+attemptSlot.x = {
+    CreateX(attemptMarks, 45, ATTEMPT_SIZE),
+    CreateX(attemptMarks, -45, ATTEMPT_SIZE),
+}
+
+-- Failed press. Within a group finished animations hold their end state and effects combine,
+-- so the second scale undoes the first.
+local press = attemptSlot:CreateAnimationGroup()
+local function PressStep(order, duration, smoothing)
+    local scale = press:CreateAnimation("Scale")
+    scale:SetOrder(order)
+    scale:SetDuration(duration)
+    scale:SetOrigin("CENTER", 0, 0)
+    if smoothing then
+        scale:SetSmoothing(smoothing)
+    end
+    return scale
+end
+local function PressFade(target, order, duration, from, to, smoothing)
+    local fade = press:CreateAnimation("Alpha")
+    fade:SetTarget(target)
+    fade:SetOrder(order)
+    fade:SetDuration(duration)
+    fade:SetFromAlpha(from)
+    fade:SetToAlpha(to)
+    if smoothing then
+        fade:SetSmoothing(smoothing)
+    end
+end
+PressStep(1, PRESS_DOWN):SetScale(PRESS_SCALE, PRESS_SCALE)
+PressStep(2, PRESS_UP, "OUT"):SetScale(1 / PRESS_SCALE, 1 / PRESS_SCALE)
+PressFade(pressShade, 1, PRESS_DOWN, 0, 1 - PRESS_DIM)
+PressFade(pressShade, 2, PRESS_UP, 1 - PRESS_DIM, 0, "OUT")
+PressFade(pressFrame, 1, PRESS_DOWN, 0, 1)
+PressFade(pressFrame, 2, PRESS_UP, 1, 0, "OUT")
+
+-- State and drawing -----------------------------------------------------------------
+
+local entries = {}                        -- history, newest first: { texture, state }
+local attempt                             -- { texture, state, castBarID, channel, settled }
+local preview = false
+local saved, previewTicker
+
+-- state: "casting", "ok", "failed" (attempt slot only: shown plainly, it plays a press) or
+-- "interrupted".
+local function Draw(slot, e)
+    if not e then
+        slot:Hide()
+        return
+    end
+    slot.icon:SetTexture(e.texture)
+    local state = e.state
+    if state == "casting" then
+        slot.icon:SetVertexColor(CASTING_DIM, CASTING_DIM, CASTING_DIM)
+    elseif state == "interrupted" then
+        slot.icon:SetVertexColor(INTERRUPTED_TINT[1], INTERRUPTED_TINT[2], INTERRUPTED_TINT[3])
+    else
+        slot.icon:SetVertexColor(1, 1, 1)
+    end
+    if slot.sweep then
+        slot.sweep:SetShown(state == "casting")
+        slot.castingFrame:SetShown(state == "casting")
+    end
+    for _, line in ipairs(slot.x) do
+        line:SetShown(state == "interrupted")
+    end
+    slot:Show()
+end
+
+local function Render()
+    for i = 1, SLOTS do
+        Draw(slots[SLOTS + 1 - i], entries[i]) -- newest entry in the rightmost slot
+    end
+    Draw(attemptSlot, attempt)
+end
+
+local function Push(texture, state)
+    table.insert(entries, 1, { texture = texture, state = state })
+    entries[SLOTS + 1] = nil
+end
+
+local function PlayPress()
+    press:Stop()
+    press:Play()
+end
+
+-- The icon may be secret: returned as is, never tested (a secret has no truth value).
+local function Texture(spellID)
+    if not GetSpellTexture then
+        return nil
+    end
+    local ok, texture = pcall(GetSpellTexture, spellID)
+    if ok then
+        return texture
+    end
+    return nil
+end
+
+-- True if castBarID is the attempt slot's cast (castBarID is never secret).
+local function IsAttempt(castBarID)
+    return attempt ~= nil and castBarID ~= nil and attempt.castBarID == castBarID
+end
+
+local function IsCasting(castBarID)
+    return IsAttempt(castBarID) and attempt.state == "casting"
+end
+
+-- An event for the attempt's cast right after it ended (e.g. FAILED after INTERRUPTED, or a
+-- second SUCCEEDED): nothing more to show. Limited to SETTLE_WINDOW, because the API docs
+-- don't say whether castBarID is unique per cast or reused, and a reused ID must not swallow
+-- the next real cast.
+local function IsSettled(castBarID)
+    return IsAttempt(castBarID) and attempt.state ~= "casting" and attempt.settled ~= nil
+        and GetTime() - attempt.settled < SETTLE_WINDOW
+end
+
+-- While casting, the sweep follows the cast every frame.
+local function UpdateSweep()
+    if not (attempt and attempt.state == "casting") or preview then
+        return
+    end
+    local getDuration = attempt.channel and UnitChannelDuration or UnitCastingDuration
+    if not getDuration then
+        return
+    end
+    local ok, duration = pcall(getDuration, "player")
+    if ok and duration then
+        attemptSlot.sweep:SetValue(duration:GetElapsedPercent())
+    end
+end
+
+row:SetScript("OnUpdate", function()
+    pcall(UpdateSweep)
+end)
+
+-- Events --------------------------------------------------------------------------
+
+local handlers = {}
+
+local function StartCast(spellID, castBarID, channel)
+    attempt = {
+        texture = Texture(spellID), state = "casting", castBarID = castBarID, channel = channel,
+    }
+    attemptSlot.sweep:SetValue(0)
+    Render()
+end
+
+function handlers.UNIT_SPELLCAST_START(spellID, castBarID)
+    StartCast(spellID, castBarID, false)
+end
+
+function handlers.UNIT_SPELLCAST_CHANNEL_START(spellID, castBarID)
+    StartCast(spellID, castBarID, true)
+end
+
+function handlers.UNIT_SPELLCAST_SUCCEEDED(spellID, castBarID)
+    if IsSettled(castBarID) then
+        return
+    end
+    if IsCasting(castBarID) then
+        attempt.state = "ok"              -- a cast-time spell finishing (or a channel starting)
+        attempt.settled = GetTime()
+    else
+        attempt = { texture = Texture(spellID), state = "ok" } -- an instant
+    end
+    Push(attempt.texture, "ok")
+    Render()
+end
+
+local function BrokenOff()
+    attempt.state = "interrupted"
+    attempt.settled = GetTime()
+    Push(attempt.texture, "interrupted")
+    Render()
+end
+
+function handlers.UNIT_SPELLCAST_INTERRUPTED(_, castBarID)
+    if IsCasting(castBarID) then
+        BrokenOff()
+    end
+end
+
+function handlers.UNIT_SPELLCAST_FAILED(spellID, castBarID)
+    if IsCasting(castBarID) then
+        BrokenOff()                       -- broke off mid-cast
+        return
+    end
+    if IsSettled(castBarID) then
+        return
+    end
+    -- A press that never went off. While a cast is in progress the attempt slot keeps showing
+    -- it (and just plays the press); otherwise it shows the spell that failed. Never added to
+    -- the history.
+    if not (attempt and attempt.state == "casting") then
+        attempt = { texture = Texture(spellID), state = "failed" }
+        Render()
+    end
+    PlayPress()
+end
+
+local debugLog = {}
+
+local function Log(event, spellID, castBarID)
+    debugLog[#debugLog + 1] = { GetTime(), event, spellID, castBarID }
+    if #debugLog > DEBUG_EVENTS then
+        table.remove(debugLog, 1)
+    end
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+for event in pairs(handlers) do
+    events:RegisterUnitEvent(event, "player")
+end
+
+events:SetScript("OnEvent", function(_, event, ...)
+    if event == "PLAYER_ENTERING_WORLD" then
+        Layout()
+        Render()
+        return
+    end
+    local _, _, spellID = ...
+    local castBarID = select(event == "UNIT_SPELLCAST_INTERRUPTED" and 5 or 4, ...)
+    Log(event, spellID, castBarID)
+    if preview then
+        return
+    end
+    local ok, err = pcall(handlers[event], spellID, castBarID)
+    if not ok then
+        local message = IsSecret(err) and "<secret>" or tostring(err)
+        ns:Print("casts: " .. event .. " failed: " .. message)
+    end
+end)
+
+-- Slash -------------------------------------------------------------------------------
+
+local CastHistory = ns:RegisterModule("casts", {})
+
+local function TogglePreview()
+    preview = not preview
+    if previewTicker then
+        previewTicker:Cancel()
+        previewTicker = nil
+    end
+    if preview then
+        saved = { entries = entries, attempt = attempt }
+        entries = {
+            { texture = PREVIEW_ICONS[1], state = "interrupted" },
+            { texture = PREVIEW_ICONS[4], state = "ok" },
+            { texture = PREVIEW_ICONS[5], state = "ok" },
+            { texture = PREVIEW_ICONS[2], state = "ok" },
+            { texture = PREVIEW_ICONS[1], state = "ok" },
+        }
+        attempt = { texture = PREVIEW_ICONS[3], state = "casting" }
+        attemptSlot.sweep:SetValue(FULL * 0.6)
+        previewTicker = C_Timer.NewTicker(PREVIEW_PRESS, PlayPress)
+    else
+        entries, attempt = saved.entries, saved.attempt
+        press:Stop()
+    end
+    Render()
+    ns:Print("casts preview " .. (preview
+        and "on (the attempt slot plays a failed press every second)" or "off"))
+end
+
+function CastHistory:OnSlashCommand(args)
+    args = args and args:lower() or ""
+    if args == "preview" then
+        TogglePreview()
+    elseif args == "debug" then
+        local function describe(v)
+            if IsSecret(v) then
+                return "<secret>"
+            end
+            return tostring(v)
+        end
+        ns:Print(("casts: %d history entries, percent scale 0..%d; last cast events:"):format(
+            #entries, FULL))
+        if #debugLog == 0 then
+            ns:Print("  none yet")
+        end
+        local now = GetTime()
+        for _, e in ipairs(debugLog) do
+            ns:Print(("  %.1fs ago %s spell %s castBar %s"):format(now - e[1],
+                e[2]:gsub("UNIT_SPELLCAST_", ""), describe(e[3]), describe(e[4])))
+        end
+    else
+        ns:Print("usage: /tui casts preview | debug")
+    end
+end

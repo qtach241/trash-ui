@@ -74,4 +74,6 @@ SlashCmdList.TRASHUI = function(msg)
     ns:Print("  /tui slam preview   - toggle the Slam ready icon (warrior only)")
     ns:Print("  /tui slam debug     - print the Slam cooldown state (warrior only)")
     ns:Print("  /tui auras scan     - print spell IDs of current auras (out of combat)")
+    ns:Print("  /tui casts preview  - toggle sample entries in the cast history")
+    ns:Print("  /tui casts debug    - print the last cast events")
 end

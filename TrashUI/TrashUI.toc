@@ -17,3 +17,4 @@ Crescents.lua
 SlamIcon.lua
 Config\Auras.lua
 AuraGroups.lua
+CastHistory.lua
