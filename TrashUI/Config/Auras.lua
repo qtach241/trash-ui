@@ -30,6 +30,9 @@ local _, ns = ...
 --   fullStacks       optional stack count: the proc glow shows only at this many
 --                    stacks or more (e.g. 5 for Sunder Armor)
 --   flash     optional, true: one-shot flash when the aura is gained
+--   maxCount  optional, how many copies to show side by side when the aura is up
+--             more than once (default 1), e.g. 2 for a weapon enchant proc that can
+--             trigger once per weapon when dual wielding
 --
 -- Sounds are not possible: the client refuses addon scripts on aura icons.
 --
@@ -58,7 +61,7 @@ ns.AuraConfig = {
                     { name = "Recklessness",   spellIds = { 1719 }, glow = "proc" },
                     { name = "Flurry",         spellIds = { 12966 } },
                     { name = "Enrage",         spellIds = { 12880 } },
-                    { name = "Holy Strength",  spellIds = { 20007 } },
+                    { name = "Holy Strength",  spellIds = { 20007 }, maxCount = 2 }, -- Crusader, one per weapon
                     { name = "Elune's Light",  spellIds = { 1259799 }, glow = "autocast" },
                 },
             },

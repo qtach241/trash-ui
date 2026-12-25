@@ -9,7 +9,8 @@ local _, ns = ...
 -- buttons; Blizzard's secure code decides which auras are shown and fills in icon, duration
 -- text, stack count and pandemic state.
 --
--- Each configured aura is its own aura group (maxFrameCount 1) so it can carry its own
+-- Each configured aura is its own aura group (maxFrameCount = the aura's maxCount, default 1:
+-- the container shows at most that many copies of the aura) so it can carry its own
 -- glow / flash decorations. All groups in a row share one container, whose built-in flow
 -- layout places the visible icons left to right in config order and resizes the container to
 -- fit. The container is anchored by its TOP to the resource bar, so the row grows outward
@@ -405,7 +406,7 @@ local function CreateRow(rowIndex, row, anchor)
         else
             local initError
             container:AddAuraGroup(("aura%d"):format(i), aura.filter or row.filter, {
-                maxFrameCount = 1,
+                maxFrameCount = aura.maxCount or 1,
                 candidateFilters = { includeSpellIDs = include },
                 layout = { elementSpacing = layout.spacing, groupSpacing = layout.spacing },
                 initializeFrame = function(button)
