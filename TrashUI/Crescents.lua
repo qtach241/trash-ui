@@ -18,8 +18,9 @@ local shape = ns.CrescentShape
 
 local MEDIA = "Interface\\AddOns\\TrashUI\\Media\\"
 local DISPLAY_HEIGHT = 220                -- on-screen height of each crescent
-local CENTER_X, CENTER_Y = 0, -30         -- screen point the crescents frame
-local INNER_GAP = 130                     -- center to each crescent's inner edge, at mid height
+local CENTER_X = 0                        -- center line the crescents are mirrored around
+local TOP_Y = 100                         -- crescents' top tips level with this (the melee indicator's center)
+local INNER_GAP = 200                     -- center to each crescent's inner edge, at mid height
 local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.8 }
 local LABEL_FONT_SIZE = 12
 local LABEL_OFFSET_X, LABEL_OFFSET_Y = 14, 0 -- label nudge from the ridge point, inward / up
@@ -108,10 +109,11 @@ local function CreateCrescent(name, side)
     frame:SetSize(width, height)
     frame:SetFrameStrata("MEDIUM")
 
-    -- Inner edge INNER_GAP from the center line, mid height level with CENTER_Y.
+    -- Inner edge INNER_GAP from the center line; the arc's visible top (the top of the fill
+    -- range) at TOP_Y.
     local innerX = left and shape.innerX or (1 - shape.innerX)
     frame.anchorX = CENTER_X + (left and -INNER_GAP or INNER_GAP) - innerX * width
-    frame.anchorY = CENTER_Y - shape.innerY * height
+    frame.anchorY = TOP_Y - shape.top * height
 
     local background = frame:CreateTexture(nil, "BACKGROUND")
     background:SetTexture(texture)
