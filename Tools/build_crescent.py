@@ -23,10 +23,13 @@ SHAPE = os.path.join(ROOT, "TrashUI", "CrescentShape.lua")
 
 # Alpha gain: the source peaks at 161/255; scale so the peak becomes fully opaque.
 TARGET_PEAK = 255
-# A row counts as part of the visible fill range once its strongest pixel reaches this alpha
-# (after the boost). The fill line runs from the first such row at the bottom (0%) to the last
-# at the top (100%), so the extremes of the value land where the arc can actually be seen.
-VISIBLE_ALPHA = 40
+# A row counts as part of the fill range once its strongest pixel reaches this alpha (after
+# the boost). The fill line runs from the first such row at the bottom (0%) to the last at
+# the top (100%). It must reach into the faint end of the tips: the bar never draws anything
+# above its fill line, so at 40 (16%) a full bar cut off the arc's fading top tip with a
+# visible flat edge (Docs/Bugfixes/0009). 8 (3%) is invisible even on bright ground; going
+# lower takes in the near-invisible glow halo and makes low values look empty.
+VISIBLE_ALPHA = 8
 # The inner edge (the side facing the character) is where alpha drops below this fraction of
 # the row's peak. Used to place the crescents a set distance from the screen center.
 EDGE_FRACTION = 0.5
