@@ -8,10 +8,12 @@ local _, ns = ...
 -- It is display only (no clicks), drawn like a Blizzard action button (its icon mask and
 -- frame art) because it stands for a button press. While a cast-time spell (Slam) is casting
 -- it is darkened, its frame turns to the gold pushed frame, and a fill sweeps left to right
--- across it as the cast progresses. A press that fails (nearly always a spell pressed while
--- on cooldown, when spamming) plays a button press on it (it shrinks to PRESS_SCALE, dims and
--- flashes the pushed frame, then springs back) and goes no further. Casts that cost time move
--- on into the history:
+-- across it as the cast progresses. While the global cooldown runs, the game's cooldown swipe
+-- darkens it, so you can see when the next press can go through. It sits in Blizzard's action
+-- bar border art, like a one-slot action bar (SHOW_BORDER). A press that fails (nearly always
+-- a spell pressed while on cooldown, when spamming) plays a button press on it (it shrinks to
+-- PRESS_SCALE, dims and flashes the pushed frame, then springs back) and goes no further.
+-- Casts that cost time move on into the history:
 --   success       the plain icon
 --   interrupted   red-tinted icon with a bold red X: you started it and it was broken off
 -- A new entry goes in on the right and the others shift one slot left (no slide animation in
@@ -27,6 +29,13 @@ local _, ns = ...
 -- whose value is set every frame from UnitCastingDuration("player"):GetElapsedPercent();
 -- SetValue takes secrets.
 --
+-- The global cooldown: _forever_ has no spell 61304 (retail's GCD spell); spell 29515 ("TEST
+-- Scorch") follows the GCD instead. Its isActive flag is never secret; its timings are secret
+-- in combat. While it is active, a Cooldown frame gets its duration object through
+-- SetCooldownFromDurationObject, which draws a secret duration (both found by Yara: its
+-- Docs/Learnings/WoW-Forever-Compatibility.md, and Tools/SummonTester drawing secret totem
+-- durations in combat).
+--
 -- APIs (forever API documentation):
 --   UNIT_SPELLCAST_START / _SUCCEEDED / _FAILED / _INTERRUPTED / _CHANNEL_START
 --       (unit, castGUID, spellID, ..., castBarID)  spellID secret when restricted,
@@ -37,7 +46,11 @@ local _, ns = ...
 --   StatusBar:SetValue(value)             SecretArguments AllowedWhenTainted
 --   AnimationGroup / Scale (SetScale) / Alpha  the failed-press animation
 --   Atlases UI-HUD-ActionBar-IconFrame, -IconFrame-Down (pushed) and -IconFrame-Mask, as
---       ActionButtonTemplate uses them (Blizzard_ActionBar, forever branch)
+--       ActionButtonTemplate uses them, and UI-HUD-ActionBar-Frame, the main action bar's border
+--       (MainActionBar BorderArt) (Blizzard_ActionBar, forever branch)
+--   C_Spell.GetSpellCooldown(spell).isActive  NeverSecret
+--   C_Spell.GetSpellCooldownDuration(spell, ignoreGCD)  duration object for the cooldown
+--   Cooldown:SetCooldownFromDurationObject(duration)  the GCD swipe
 
 local config = ns.AuraConfig
 local _, playerClass = UnitClass("player")
@@ -46,7 +59,16 @@ local SLOTS = 5
 local SIZE = 36                           -- history icon size
 local SPACING = 2                         -- px between history icons
 local ATTEMPT_SIZE = 42                   -- the attempt slot's size, frame ring included
-local ATTEMPT_GAP = 2                     -- px from the last history icon to the button's frame
+local ATTEMPT_GAP = 5                     -- px from the last history icon to the attempt slot's
+                                          -- border (or its frame, without the border)
+local SHOW_BORDER = true                  -- Blizzard's action bar border around the attempt slot
+-- The main action bar's border offsets around its 45 px buttons (MainActionBar.xml BorderArt):
+-- left, top, right, bottom. Scaled with the button.
+local BAR_BORDER = { 6, 6, 4, 5 }
+-- Spells whose cooldown is exactly the global cooldown, first found wins: retail's 61304, and
+-- 29515 on _forever_, which has no 61304 (Yara: Compatibility.GcdSpellId).
+local GCD_SPELLS = { 61304, 29515 }
+local PREVIEW_GCD = 1.5                   -- preview shows a GCD swipe this long
 local ROW_GAP = 6                         -- px between the last aura row and the attempt slot
 local CASTING_DIM = 0.55                  -- icon brightness while casting
 local SWEEP_COLOR = { 1.0, 0.85, 0.45, 0.45 } -- additive fill over the icon while casting
@@ -86,10 +108,16 @@ end
 -- Frames --------------------------------------------------------------------------
 
 local HISTORY_WIDTH = SLOTS * SIZE + (SLOTS - 1) * SPACING
+local BUTTON_SCALE = ATTEMPT_SIZE / 45    -- Blizzard's art is laid out for a 45 px button
+local function BorderExtent(i)
+    return SHOW_BORDER and BAR_BORDER[i] * BUTTON_SCALE or 0
+end
+local BORDER_LEFT, BORDER_TOP = BorderExtent(1), BorderExtent(2)
+local BORDER_RIGHT, BORDER_BOTTOM = BorderExtent(3), BorderExtent(4)
 
 local row = CreateFrame("Frame", "TrashUICastHistory", UIParent)
 -- The attempt slot is centered on the row's height and sticks out above and below it.
-row:SetSize(HISTORY_WIDTH + ATTEMPT_GAP + ATTEMPT_SIZE, SIZE)
+row:SetSize(HISTORY_WIDTH + ATTEMPT_GAP + BORDER_LEFT + ATTEMPT_SIZE + BORDER_RIGHT, SIZE)
 row:SetFrameStrata("LOW")                 -- below scrolling combat text, like the aura rows
 
 local function Layout()
@@ -100,8 +128,8 @@ local function Layout()
     if anchor and layout then
         -- Aura rows sit at fixed offsets below the rage bar (AuraGroups.lua CreateRow).
         local n = rows and #rows or 0
-        -- The attempt slot overhangs the row by half the size difference; keep ROW_GAP above it.
-        local overhang = (ATTEMPT_SIZE - SIZE) / 2
+        -- The attempt slot (and its border) overhangs the row; keep ROW_GAP above it.
+        local overhang = (ATTEMPT_SIZE - SIZE) / 2 + BORDER_TOP
         local y = -(layout.offsetY + n * (layout.iconSize + layout.rowSpacing) - layout.rowSpacing
             + ROW_GAP + overhang)
         row:SetPoint("TOP", anchor, "BOTTOM", 0, y)
@@ -150,14 +178,14 @@ end
 
 -- Attempt slot, laid out like ActionButtonTemplate (a 45 px button) scaled to ATTEMPT_SIZE:
 -- the icon fills the button under a centered 64 px icon mask (rounded corners), and the
--- 46 x 45 frame art sits on top from the top left. It sits ATTEMPT_GAP from the history. (The
--- mask shows about 41 of the button's 45 px, so the visible icon is a little smaller than the
--- button.) Layers, bottom to top: icon and press shade, the cast sweep (child frame), the
--- frame art (child frame, so it covers the sweep's square corners), the interrupted X.
-local BUTTON_SCALE = ATTEMPT_SIZE / 45
+-- 46 x 45 frame art sits on top from the top left. Its border sits ATTEMPT_GAP from the
+-- history. (The mask shows about 41 of the button's 45 px, so the visible icon is a little
+-- smaller than the button.) Layers, bottom to top: icon and press shade, the GCD swipe and the
+-- cast sweep (child frames), the frame art (child frame, so it covers their square corners),
+-- the interrupted X.
 local attemptSlot = CreateFrame("Frame", nil, row)
 attemptSlot:SetSize(ATTEMPT_SIZE, ATTEMPT_SIZE)
-attemptSlot:SetPoint("LEFT", row, "LEFT", HISTORY_WIDTH + ATTEMPT_GAP, 0)
+attemptSlot:SetPoint("LEFT", row, "LEFT", HISTORY_WIDTH + ATTEMPT_GAP + BORDER_LEFT, 0)
 attemptSlot:EnableMouse(false)
 attemptSlot:Hide()
 
@@ -179,6 +207,25 @@ pressShade:SetColorTexture(0, 0, 0, 1)
 pressShade:AddMaskTexture(iconMask)
 pressShade:SetAlpha(0)
 
+-- Blizzard's main action bar border, behind the button. On the row, not the slot, so the
+-- press animation (which scales the slot) leaves it still; anchors ignore animations.
+if SHOW_BORDER then
+    local border = row:CreateTexture(nil, "BACKGROUND")
+    border:SetAtlas("UI-HUD-ActionBar-Frame")
+    border:SetPoint("TOPLEFT", attemptSlot, "TOPLEFT", -BORDER_LEFT, BORDER_TOP)
+    border:SetPoint("BOTTOMRIGHT", attemptSlot, "BOTTOMRIGHT", BORDER_RIGHT, -BORDER_BOTTOM)
+end
+
+-- Global cooldown swipe, inset to the visible icon (41 of 45 px). No end flash or numbers:
+-- it runs after nearly every cast.
+local gcdSwipe = CreateFrame("Cooldown", nil, attemptSlot, "CooldownFrameTemplate")
+local inset = ATTEMPT_SIZE * 2 / 45
+gcdSwipe:SetPoint("TOPLEFT", inset, -inset)
+gcdSwipe:SetPoint("BOTTOMRIGHT", -inset, inset)
+gcdSwipe:SetDrawBling(false)
+gcdSwipe:SetDrawEdge(false)
+gcdSwipe:SetHideCountdownNumbers(true)
+
 local sweep = CreateFrame("StatusBar", nil, attemptSlot)
 sweep:SetAllPoints()
 sweep:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
@@ -191,7 +238,7 @@ attemptSlot.sweep = sweep
 
 local art = CreateFrame("Frame", nil, attemptSlot)
 art:SetAllPoints()
-art:SetFrameLevel(sweep:GetFrameLevel() + 1)
+art:SetFrameLevel(math.max(sweep:GetFrameLevel(), gcdSwipe:GetFrameLevel()) + 1)
 local function FrameArt(atlas)
     local texture = art:CreateTexture(nil, "OVERLAY")
     texture:SetAtlas(atlas)
@@ -250,7 +297,7 @@ PressFade(pressFrame, 2, PRESS_UP, 1, 0, "OUT")
 local entries = {}                        -- history, newest first: { texture, state }
 local attempt                             -- { texture, state, castBarID, channel, settled }
 local preview = false
-local saved, previewTicker
+local saved, previewTicker, previewGcdTicker
 
 -- state: "casting", "ok", "failed" (attempt slot only: shown plainly, it plays a press) or
 -- "interrupted".
@@ -344,6 +391,48 @@ row:SetScript("OnUpdate", function()
     pcall(UpdateSweep)
 end)
 
+-- Global cooldown -----------------------------------------------------------------
+
+local gcdSpell                            -- first of GCD_SPELLS this client knows, or nil
+local gcdState = "not checked"            -- for /tui casts debug
+
+local function FindGcdSpell()
+    if not (C_Spell and C_Spell.GetSpellCooldown) then
+        return nil
+    end
+    for _, id in ipairs(GCD_SPELLS) do
+        local ok, info = pcall(C_Spell.GetSpellCooldown, id)
+        if ok and info then
+            return id
+        end
+    end
+end
+
+-- On SPELL_UPDATE_COOLDOWN: while the GCD runs, (re)apply its duration object, which also
+-- picks up a GCD starting right as the last one ends; clear the swipe when it is over.
+local function UpdateGcd()
+    if preview or not gcdSpell then
+        return
+    end
+    local ok, info = pcall(C_Spell.GetSpellCooldown, gcdSpell)
+    if not (ok and info) then
+        gcdState = "no cooldown info for " .. gcdSpell
+        return
+    end
+    if not info.isActive then             -- NeverSecret
+        gcdSwipe:Clear()
+        gcdState = "idle"
+        return
+    end
+    local okDuration, duration = pcall(C_Spell.GetSpellCooldownDuration, gcdSpell, false)
+    if okDuration and duration
+        and pcall(gcdSwipe.SetCooldownFromDurationObject, gcdSwipe, duration) then
+        gcdState = "swiping"
+    else
+        gcdState = "active, but the swipe could not be set"
+    end
+end
+
 -- Events --------------------------------------------------------------------------
 
 local handlers = {}
@@ -420,14 +509,19 @@ end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 for event in pairs(handlers) do
     events:RegisterUnitEvent(event, "player")
 end
 
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_ENTERING_WORLD" then
+        gcdSpell = FindGcdSpell()
         Layout()
         Render()
+        return
+    elseif event == "SPELL_UPDATE_COOLDOWN" then
+        UpdateGcd()
         return
     end
     local _, _, spellID = ...
@@ -447,12 +541,23 @@ end)
 
 local CastHistory = ns:RegisterModule("casts", {})
 
+local function PreviewGcd()
+    if CreateDuration then
+        local duration = CreateDuration()
+        duration:SetTimeFromStart(GetTime(), PREVIEW_GCD)
+        pcall(gcdSwipe.SetCooldownFromDurationObject, gcdSwipe, duration)
+    end
+end
+
 local function TogglePreview()
     preview = not preview
     if previewTicker then
         previewTicker:Cancel()
-        previewTicker = nil
     end
+    if previewGcdTicker then
+        previewGcdTicker:Cancel()
+    end
+    previewTicker, previewGcdTicker = nil, nil
     if preview then
         saved = { entries = entries, attempt = attempt }
         entries = {
@@ -465,13 +570,16 @@ local function TogglePreview()
         attempt = { texture = PREVIEW_ICONS[3], state = "casting" }
         attemptSlot.sweep:SetValue(FULL * 0.6)
         previewTicker = C_Timer.NewTicker(PREVIEW_PRESS, PlayPress)
+        PreviewGcd()
+        previewGcdTicker = C_Timer.NewTicker(PREVIEW_GCD + 0.5, PreviewGcd)
     else
         entries, attempt = saved.entries, saved.attempt
         press:Stop()
+        gcdSwipe:Clear()
     end
     Render()
     ns:Print("casts preview " .. (preview
-        and "on (the attempt slot plays a failed press every second)" or "off"))
+        and "on (a failed press every second, a GCD swipe every 2 s)" or "off"))
 end
 
 function CastHistory:OnSlashCommand(args)
@@ -487,6 +595,7 @@ function CastHistory:OnSlashCommand(args)
         end
         ns:Print(("casts: %d history entries, percent scale 0..%d; last cast events:"):format(
             #entries, FULL))
+        ns:Print(("  global cooldown spell %s: %s"):format(tostring(gcdSpell), gcdState))
         if #debugLog == 0 then
             ns:Print("  none yet")
         end
