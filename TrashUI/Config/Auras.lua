@@ -72,6 +72,7 @@ ns.AuraConfig = {
                 unit = "target",
                 filter = "HARMFUL|PLAYER",
                 auras = {
+                    { name = "Rend",           spellIds = { 772, 6546, 6547, 6548, 11572, 11573, 11574 } },
                     -- Sunder Armor is tracked with Blizzard's cooldown manager for now (it has
                     -- alerts). To bring it back here (shared debuff, so anyone's copy counts):
                     -- { name = "Sunder Armor", spellIds = { 11597, 11596, 8380, 7405, 7386 },
