@@ -59,6 +59,7 @@ ns.AuraConfig = {
                     { name = "Last Stand",     spellIds = { 12976 } },
                     { name = "Invulnerability", spellIds = { 3169 } }, -- Limited Invulnerability Potion
                     { name = "Recklessness",   spellIds = { 1719 }, glow = "proc" },
+                    { name = "Bloodthrill",    spellIds = { 1289681 }, glow = "proc" },
                     { name = "Sweeping Strikes", spellIds = { 12292 } },
                     { name = "Flurry",         spellIds = { 12966 } },
                     { name = "Enrage",         spellIds = { 12880 } },
