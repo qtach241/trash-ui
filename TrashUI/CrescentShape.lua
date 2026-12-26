@@ -7,5 +7,6 @@ ns.CrescentShape = {
     width = 128, height = 256,
     bottom = 0.04297, top = 0.92969, -- fill range (0% .. 100%)
     innerX = 0.27344, innerY = 0.48633, -- inner edge, at mid height
+    outerX = 0.16406, -- outer edge, at the inner edge's height
     labelX = 0.44922, labelY = 0.80273, -- on the ridge near the top
 }

@@ -64,9 +64,9 @@ local SIZE = 56                           -- history icon size
 -- they touch (a 2 px line); above that the background shows between them.
 local SPACING = 1
 local ATTEMPT_SIZE = 48                   -- the attempt slot's size, frame ring included
--- px from the right crescent's inner edge (at its mid height) to the attempt slot's border (or
--- its frame, without the border). The edge curves back toward the center by about 4 px over
--- the slot's height, so this leaves room at the corners.
+-- px from the right crescent's outer edge (at its mid height) to the attempt slot's border (or
+-- its frame, without the border). The edge curves away from the slot above and below, so the
+-- corners have more room than the middle.
 local STAGE_GAP = 40
 local SHOW_BORDER = true                  -- Blizzard's action bar border around the attempt slot
 -- The main action bar's border offsets around its 45 px buttons (MainActionBar.xml BorderArt):
@@ -159,20 +159,20 @@ local function Layout()
     else
         row:SetPoint("CENTER", UIParent, "CENTER", 0, -320)
     end
-    -- Attempt slot in the right crescent's hollow: its border's right edge STAGE_GAP short of
-    -- the crescent's inner edge, the button (not the uneven border) centered on that edge's
-    -- mid height. The inner edge comes from the crescent's shape data (innerX is measured on
-    -- the left crescent; the right one is its mirror image).
+    -- Attempt slot outside the right crescent: its border's left edge STAGE_GAP beyond the
+    -- crescent's outer edge, the button (not the uneven border) centered on that edge's mid
+    -- height. The edge comes from the crescent's shape data (outerX is measured on the left
+    -- crescent; the right one is its mirror image).
     local gap = Snap(STAGE_GAP)
     local raise = Snap((BORDER_TOP - BORDER_BOTTOM) / 2)
     local crescent, shape = ns.threatCrescent, ns.CrescentShape
     stage:ClearAllPoints()
     if crescent and shape then
-        local x = (1 - shape.innerX) * crescent:GetWidth()
+        local x = (1 - shape.outerX) * crescent:GetWidth()
         local y = shape.innerY * crescent:GetHeight()
-        stage:SetPoint("RIGHT", crescent, "BOTTOMLEFT", x - gap, y + raise)
+        stage:SetPoint("LEFT", crescent, "BOTTOMLEFT", x + gap, y + raise)
     else
-        stage:SetPoint("RIGHT", UIParent, "CENTER", 200 - gap, raise) -- the crescent's inner edge
+        stage:SetPoint("LEFT", UIParent, "CENTER", 215 + gap, raise) -- about the outer edge
     end
 end
 

@@ -31,7 +31,8 @@ TARGET_PEAK = 255
 # lower takes in the near-invisible glow halo and makes low values look empty.
 VISIBLE_ALPHA = 8
 # The inner edge (the side facing the character) is where alpha drops below this fraction of
-# the row's peak. Used to place the crescents a set distance from the screen center.
+# the row's peak. Used to place the crescents a set distance from the screen center. The outer
+# edge (the side away from the character) is measured the same way.
 EDGE_FRACTION = 0.5
 # The percentage label sits on the arc's ridge at this fraction of the fill range (near the
 # top end), so it reads as part of the crescent.
@@ -60,6 +61,7 @@ def measure(image):
     row = rows[mid]
     peak = max(row)
     inner = max(x for x in range(w) if row[x] >= peak * EDGE_FRACTION) + 1
+    outer = min(x for x in range(w) if row[x] >= peak * EDGE_FRACTION)
 
     label_row = round(y_bottom - (y_bottom - y_top) * LABEL_AT)
     lrow = rows[label_row]
@@ -69,6 +71,7 @@ def measure(image):
         "top": top,
         "innerX": inner / w,
         "innerY": (h - mid - 0.5) / h,
+        "outerX": outer / w,
         "labelX": (ridge + 0.5) / w,
         "labelY": (h - label_row - 0.5) / h,
     }
@@ -94,6 +97,7 @@ def main():
         f"    width = {w}, height = {h},",
         f"    bottom = {shape['bottom']:.5f}, top = {shape['top']:.5f}, -- fill range (0% .. 100%)",
         f"    innerX = {shape['innerX']:.5f}, innerY = {shape['innerY']:.5f}, -- inner edge, at mid height",
+        f"    outerX = {shape['outerX']:.5f}, -- outer edge, at the inner edge's height",
         f"    labelX = {shape['labelX']:.5f}, labelY = {shape['labelY']:.5f}, -- on the ridge near the top",
         "}",
         "",
