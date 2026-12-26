@@ -127,15 +127,15 @@ end
 local BORDER_LEFT, BORDER_TOP = BorderExtent(1), BorderExtent(2)
 local BORDER_RIGHT, BORDER_BOTTOM = BorderExtent(3), BorderExtent(4)
 
--- Both parts stay below scrolling combat text (MEDIUM), like the aura rows.
+-- Both parts draw in front of the scrolling combat text, like the cooldown manager.
 local row = CreateFrame("Frame", "TrashUICastHistory", UIParent)
 row:SetSize(HISTORY_WIDTH, SIZE)
-row:SetFrameStrata("LOW")
+ns.SetLayer(row)
 
 -- The attempt slot's frame: the button plus its border.
 local stage = CreateFrame("Frame", "TrashUICastStage", UIParent)
 stage:SetSize(BORDER_LEFT + ATTEMPT_SIZE + BORDER_RIGHT, BORDER_TOP + ATTEMPT_SIZE + BORDER_BOTTOM)
-stage:SetFrameStrata("LOW")
+ns.SetLayer(stage)
 stage:Hide()
 
 local function Layout()

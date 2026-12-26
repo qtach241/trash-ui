@@ -52,7 +52,7 @@ local SIZE = 64
 local frame = CreateFrame("Frame", "TrashUIMeleeIndicator", UIParent)
 frame:SetSize(SIZE, SIZE)
 frame:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
-frame:SetFrameStrata("MEDIUM")
+ns.SetLayer(frame)
 frame:Hide()
 ns.meleeIndicator = frame
 

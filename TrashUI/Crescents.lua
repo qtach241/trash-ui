@@ -107,7 +107,7 @@ local function CreateCrescent(name, side)
     local frame = CreateFrame("Frame", name, UIParent)
     Mixin(frame, CrescentMixin)
     frame:SetSize(width, height)
-    frame:SetFrameStrata("MEDIUM")
+    ns.SetLayer(frame)
 
     -- Inner edge INNER_GAP from the center line; the arc's visible top (the top of the fill
     -- range) at TOP_Y.

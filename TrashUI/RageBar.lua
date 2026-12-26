@@ -47,7 +47,7 @@ bar:SetSize(WIDTH, HEIGHT)
 -- Low enough that the swing bar and the two aura rows stacked on it end where the cast history
 -- used to (the debuff row's top about 90 px below center); the history now hangs below.
 bar:SetPoint("CENTER", UIParent, "CENTER", 0, -197)
-bar:SetFrameStrata("MEDIUM")
+ns.SetLayer(bar)
 bar:SetStatusBarTexture(TEXTURE)
 bar:SetStatusBarColor(RAGE_COLOR[1], RAGE_COLOR[2], RAGE_COLOR[3])
 bar:SetOrientation("HORIZONTAL")

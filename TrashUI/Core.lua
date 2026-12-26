@@ -13,6 +13,20 @@ function ns:RegisterModule(name, module)
     return module
 end
 
+-- The layer every top-level TrashUI frame draws in, to match Blizzard's cooldown manager:
+-- its viewers inherit MEDIUM strata from UIParent and give their icons frame level 512
+-- (Blizzard_CooldownViewer/CooldownViewer.xml, forever branch), which keeps them in front of
+-- the scrolling combat text (CombatText, also a MEDIUM child of UIParent, at a default frame
+-- level; Blizzard_CombatText/Shared/CombatText.xml). Set it right after creating a frame,
+-- before its children: child frames sit above their parent's level and follow it.
+ns.FRAME_STRATA = "MEDIUM"
+ns.FRAME_LEVEL = 500
+
+function ns.SetLayer(frame)
+    frame:SetFrameStrata(ns.FRAME_STRATA)
+    frame:SetFrameLevel(ns.FRAME_LEVEL)
+end
+
 -- Size of one physical screen pixel in a frame's coordinate units
 -- (see PixelUtil.GetPixelToUIUnitFactor).
 function ns.PixelSize(frame)

@@ -53,7 +53,7 @@ local SwingBar = ns:RegisterModule("swing", {})
 local bar = CreateFrame("StatusBar", "TrashUISwingBar", UIParent)
 ns.swingBar = bar
 bar:SetHeight(HEIGHT)
-bar:SetFrameStrata(rageBar:GetFrameStrata())
+ns.SetLayer(bar)
 bar:SetStatusBarTexture(TEXTURE)
 bar:SetStatusBarColor(IDLE_COLOR[1], IDLE_COLOR[2], IDLE_COLOR[3])
 bar:SetMinMaxValues(0, 1)

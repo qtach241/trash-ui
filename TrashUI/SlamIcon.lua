@@ -78,7 +78,7 @@ end
 
 local frame = CreateFrame("Frame", "TrashUISlamIcon", UIParent)
 frame:SetSize(SIZE, SIZE)
-frame:SetFrameStrata("MEDIUM")
+ns.SetLayer(frame)
 frame:Hide()
 
 local icon = frame:CreateTexture(nil, "ARTWORK")
