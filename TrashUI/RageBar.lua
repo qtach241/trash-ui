@@ -9,7 +9,7 @@ if playerClass ~= "WARRIOR" then
     return
 end
 
-local WIDTH = 300
+local WIDTH = 500
 local HEIGHT = 30
 local TEXTURE = "Interface\\Buttons\\WHITE8X8"
 local RAGE_COLOR = { 0.70, 0.00, 0.00 } -- default / berserker stance
