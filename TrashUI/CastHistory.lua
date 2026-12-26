@@ -3,7 +3,8 @@ local _, ns = ...
 -- Cast history, in two parts:
 --   history       7 icons, newest on the right, sitting on the swing bar, centered. Always
 --                 shown.
---   attempt slot  a larger button under the melee range indicator. Shown in combat only.
+--   attempt slot  a larger button in the hollow of the right (threat) crescent. Shown in
+--                 combat only.
 --
 -- The attempt slot is a staging slot: it shows your last attempted cast, whatever came of it.
 -- It is display only (no clicks), drawn like a Blizzard action button (its icon mask and
@@ -11,9 +12,12 @@ local _, ns = ...
 -- it is darkened, its frame turns to the gold pushed frame, and a fill sweeps left to right
 -- across it as the cast progresses. While the global cooldown runs, the game's cooldown swipe
 -- darkens it, so you can see when the next press can go through. It sits in Blizzard's action
--- bar border art, like a one-slot action bar (SHOW_BORDER). A press that fails (nearly always
--- a spell pressed while on cooldown, when spamming) plays a button press on it (it shrinks to
--- PRESS_SCALE, dims and flashes the pushed frame, then springs back) and goes no further.
+-- bar border art, like a one-slot action bar (SHOW_BORDER). Every press plays a button press
+-- on it (it shrinks to PRESS_SCALE, dims and flashes the pushed frame, then springs back): an
+-- instant that goes off, a cast that starts, and a press that fails (nearly always a spell
+-- pressed while on cooldown, when spamming), which goes no further.
+-- When no cast event (so no button press) has come for IDLE_CLEAR s and nothing is casting,
+-- the slot empties, leaving just its border, until the next press.
 -- Casts that cost time move on into the history:
 --   success       the plain icon
 --   interrupted   red-tinted icon with a bold red X: you started it and it was broken off
@@ -45,7 +49,7 @@ local _, ns = ...
 --   Texture:SetTexture(asset)             SecretArguments AllowedWhenTainted
 --   UnitCastingDuration / UnitChannelDuration (unit)  duration object, secret returns
 --   StatusBar:SetValue(value)             SecretArguments AllowedWhenTainted
---   AnimationGroup / Scale (SetScale) / Alpha  the failed-press animation
+--   AnimationGroup / Scale (SetScale) / Alpha  the press animation
 --   Atlases UI-HUD-ActionBar-IconFrame, -IconFrame-Down (pushed) and -IconFrame-Mask, as
 --       ActionButtonTemplate uses them, and UI-HUD-ActionBar-Frame, the main action bar's border
 --       (MainActionBar BorderArt) (Blizzard_ActionBar, forever branch)
@@ -59,9 +63,11 @@ local SIZE = 34                           -- history icon size
 -- borders overlap into one shared line (like the swing bar on the rage bar); at 2 they touch
 -- (a 2 px line); above that the background shows between them.
 local SPACING = 1
-local ATTEMPT_SIZE = 42                   -- the attempt slot's size, frame ring included
-local STAGE_GAP = 4                       -- px from the melee range indicator to the attempt
-                                          -- slot's border (or its frame, without the border)
+local ATTEMPT_SIZE = 48                   -- the attempt slot's size, frame ring included
+-- px from the right crescent's inner edge (at its mid height) to the attempt slot's border (or
+-- its frame, without the border). The edge curves back toward the center by about 4 px over
+-- the slot's height, so this leaves room at the corners.
+local STAGE_GAP = 40
 local SHOW_BORDER = true                  -- Blizzard's action bar border around the attempt slot
 -- The main action bar's border offsets around its 45 px buttons (MainActionBar.xml BorderArt):
 -- left, top, right, bottom. Scaled with the button.
@@ -78,11 +84,16 @@ local X_WIDTH = 3
 local DEBUG_EVENTS = 12                   -- cast events kept for /tui casts debug
 local SETTLE_WINDOW = 0.3                 -- s after a cast ends in which its repeat events
                                           -- (FAILED after INTERRUPTED, ...) are ignored
--- Failed press: shrink to PRESS_SCALE and dim to PRESS_DIM brightness over PRESS_DOWN s, then
+-- Press: shrink to PRESS_SCALE and dim to PRESS_DIM brightness over PRESS_DOWN s, then
 -- spring back over PRESS_UP s. Short and calm, so mashing a key reads as a tapping button.
 local PRESS_SCALE = 0.85
 local PRESS_DIM = 0.55
 local PRESS_DOWN, PRESS_UP = 0.04, 0.10
+-- s without a cast event after which the attempt slot empties (each press, even a failed one,
+-- is an event): the press animation plus IDLE_GRACE of wiggle room, so a short pause while
+-- mashing doesn't blink the icon out.
+local IDLE_GRACE = 0.25
+local IDLE_CLEAR = PRESS_DOWN + PRESS_UP + IDLE_GRACE
 local PREVIEW_PRESS = 1                   -- preview presses the attempt slot every this many s
 local PREVIEW_ICONS = { 132155, 132355, 132340, 132223, 132369 } -- Rend, MS, Slam, OP, WW
 
@@ -137,17 +148,23 @@ local function Layout()
     else
         row:SetPoint("CENTER", UIParent, "CENTER", 0, -120)
     end
-    -- Attempt slot under the melee range indicator, the button (not the uneven border) centered.
+    -- Attempt slot in the right crescent's hollow: its border's right edge STAGE_GAP short of
+    -- the crescent's inner edge, the button (not the uneven border) centered on that edge's
+    -- mid height. The inner edge comes from the crescent's shape data (innerX is measured on
+    -- the left crescent; the right one is its mirror image).
     local function Snap(value)
         return math.floor(value / px + 0.5) * px
     end
     local gap = Snap(STAGE_GAP)
-    local centering = Snap((BORDER_LEFT - BORDER_RIGHT) / 2)
+    local raise = Snap((BORDER_TOP - BORDER_BOTTOM) / 2)
+    local crescent, shape = ns.threatCrescent, ns.CrescentShape
     stage:ClearAllPoints()
-    if ns.meleeIndicator then
-        stage:SetPoint("TOP", ns.meleeIndicator, "BOTTOM", centering, -gap)
+    if crescent and shape then
+        local x = (1 - shape.innerX) * crescent:GetWidth()
+        local y = shape.innerY * crescent:GetHeight()
+        stage:SetPoint("RIGHT", crescent, "BOTTOMLEFT", x - gap, y + raise)
     else
-        stage:SetPoint("TOP", UIParent, "CENTER", centering, 68 - gap) -- the indicator's bottom
+        stage:SetPoint("RIGHT", UIParent, "CENTER", 200 - gap, raise) -- the crescent's inner edge
     end
 end
 
@@ -211,7 +228,7 @@ attemptSlot.icon:SetAllPoints()
 attemptSlot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 attemptSlot.icon:AddMaskTexture(iconMask)
 
--- Failed-press dimming: a black overlay whose alpha rises and falls (it rests at 0), so the
+-- Press dimming: a black overlay whose alpha rises and falls (it rests at 0), so the
 -- slot's own alpha is never touched.
 local pressShade = attemptSlot:CreateTexture(nil, "ARTWORK", nil, 1)
 pressShade:SetAllPoints(attemptSlot.icon)
@@ -310,6 +327,7 @@ local entries = {}                        -- history, newest first: { texture, s
 local attempt                             -- { texture, state, castBarID, channel, settled }
 local preview = false
 local inCombat = false
+local lastActivity = 0                    -- GetTime() of the last cast event
 local saved, previewTicker, previewGcdTicker
 
 -- state: "casting", "ok", "failed" (attempt slot only: shown plainly, it plays a press) or
@@ -405,8 +423,18 @@ local function UpdateSweep()
     end
 end
 
+-- Empty the attempt slot once the buttons have been left alone for IDLE_CLEAR s.
+local function ClearIfIdle()
+    if attempt and attempt.state ~= "casting" and not preview
+        and GetTime() - lastActivity > IDLE_CLEAR then
+        attempt = nil
+        Render()
+    end
+end
+
 row:SetScript("OnUpdate", function()
     pcall(UpdateSweep)
+    ClearIfIdle()
 end)
 
 -- Global cooldown -----------------------------------------------------------------
@@ -461,6 +489,7 @@ local function StartCast(spellID, castBarID, channel)
     }
     attemptSlot.sweep:SetValue(0)
     Render()
+    PlayPress()                           -- the press that started the cast
 end
 
 function handlers.UNIT_SPELLCAST_START(spellID, castBarID)
@@ -480,6 +509,7 @@ function handlers.UNIT_SPELLCAST_SUCCEEDED(spellID, castBarID)
         attempt.settled = GetTime()
     else
         attempt = { texture = Texture(spellID), state = "ok" } -- an instant
+        PlayPress()                       -- (a cast-time spell already played it at START)
     end
     Push(attempt.texture, "ok")
     Render()
@@ -562,6 +592,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     local _, _, spellID = ...
     local castBarID = select(event == "UNIT_SPELLCAST_INTERRUPTED" and 5 or 4, ...)
     Log(event, spellID, castBarID)
+    lastActivity = GetTime()
     if preview then
         return
     end
