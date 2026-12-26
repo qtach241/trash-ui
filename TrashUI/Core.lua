@@ -34,6 +34,16 @@ function ns.PixelSize(frame)
     return 768 / physicalHeight / frame:GetEffectiveScale()
 end
 
+-- Lays `texture` out one physical pixel larger than `frame` on every side: a solid texture
+-- behind the frame's contents then shows as a 1 px border just outside it. Call it again when
+-- the UI scale or display size changes.
+function ns.OutlinePixel(texture, frame)
+    local px = ns.PixelSize(frame)
+    texture:ClearAllPoints()
+    texture:SetPoint("TOPLEFT", frame, "TOPLEFT", -px, px)
+    texture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", px, -px)
+end
+
 -- Adds a 1 physical pixel border just outside `frame` (the frame's own area is unchanged),
 -- drawn with textures on `holder`, a child frame that draws above the frame's contents.
 -- Returns a function that lays the border out: call it on login and whenever the UI scale

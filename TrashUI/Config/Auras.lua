@@ -51,7 +51,7 @@ local _, ns = ...
 ns.AuraConfig = {
     layout = {
         iconSize = 40,
-        spacing = 1,      -- gap between icons (1: neighbouring borders share one line)
+        spacing = 1,      -- physical px between icons (1: neighbouring borders share one line)
         rowSpacing = 1,   -- physical px between rows (1: their borders share one line)
         offsetY = 1,      -- physical px between the swing bar and the first row (1: shared line)
     },

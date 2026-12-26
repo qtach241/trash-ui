@@ -36,6 +36,7 @@ local DURATION_FONT_SIZE = 16
 local COUNT_FONT_SIZE = 14
 local containers = {} -- { container = frame, unit = string }
 local holders = {}    -- { frame, anchor, gap }: one per row, bottom row first
+local borders = {}    -- { texture, button }: every icon's 1 px border, redone on scale changes
 
 -- Button decoration ----------------------------------------------------------------
 
@@ -309,10 +310,11 @@ end
 local function DecorateButton(button, aura, size)
     button:SetSize(size, size)
 
+    -- 1 physical pixel, so it shares exactly one line with its neighbours and the swing bar.
     local border = button:CreateTexture(nil, "BACKGROUND")
-    border:SetPoint("TOPLEFT", -1, 1)
-    border:SetPoint("BOTTOMRIGHT", 1, -1)
+    ns.OutlinePixel(border, button)
     border:SetColorTexture(0, 0, 0, 1)
+    borders[#borders + 1] = { border, button }
 
     local icon = button:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints()
@@ -396,8 +398,12 @@ local function BuildIncludeSet(aura)
     return include, n
 end
 
--- Each holder sits gap physical pixels above its anchor (the swing bar or the row below).
+-- Each holder sits gap physical pixels above its anchor (the swing bar or the row below); the
+-- icon borders are redone for the current pixel size.
 local function LayoutRows()
+    for _, entry in ipairs(borders) do
+        pcall(ns.OutlinePixel, entry[1], entry[2])
+    end
     for _, holder in ipairs(holders) do
         local px = ns.PixelSize(holder.frame)
         holder.frame:ClearAllPoints()
@@ -416,6 +422,9 @@ local function CreateRow(row)
     local container = CreateFrame("AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
     -- In front of the scrolling combat text, like the cooldown manager.
     ns.SetLayer(container)
+    -- layout.spacing is in physical pixels. The container keeps the spacing it was built with,
+    -- so after a UI scale change it is exact again only after a /reload.
+    local spacing = layout.spacing * ns.PixelSize(container)
     container:SetUnit(row.unit)
 
     local groupCount = 0
@@ -428,7 +437,12 @@ local function CreateRow(row)
             container:AddAuraGroup(("aura%d"):format(i), aura.filter or row.filter, {
                 maxFrameCount = aura.maxCount or 1,
                 candidateFilters = { includeSpellIDs = include },
-                layout = { elementSpacing = layout.spacing, groupSpacing = layout.spacing },
+                -- The flow layout adds elementSpacing after every icon, the last in a group
+                -- included, and groupSpacing on top before the next group
+                -- (AnchorUtil.ApplyFlowLayout, Blizzard_SharedXMLBase/AnchorUtil.lua, forever
+                -- branch). Every aura is its own group, so groupSpacing stays 0 or the gap
+                -- between auras doubles.
+                layout = { elementSpacing = spacing, groupSpacing = 0 },
                 initializeFrame = function(button)
                     local ok, err = pcall(DecorateButton, button, aura, size)
                     if not ok then

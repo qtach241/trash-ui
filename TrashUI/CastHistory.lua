@@ -59,9 +59,9 @@ local _, ns = ...
 
 local SLOTS = 7
 local SIZE = 34                           -- history icon size
--- px between history icons. Each icon has a 1 px border outside it, so at 1 neighbouring
--- borders overlap into one shared line (like the swing bar on the rage bar); at 2 they touch
--- (a 2 px line); above that the background shows between them.
+-- Physical px between history icons. Each icon has a 1 px border outside it, so at 1
+-- neighbouring borders overlap into one shared line (like the swing bar on the rage bar); at 2
+-- they touch (a 2 px line); above that the background shows between them.
 local SPACING = 1
 local HISTORY_GAP = 118                   -- from the rage bar's bottom edge to the history's top
 local ATTEMPT_SIZE = 48                   -- the attempt slot's size, frame ring included
@@ -119,7 +119,6 @@ end
 
 -- Frames --------------------------------------------------------------------------
 
-local HISTORY_WIDTH = SLOTS * SIZE + (SLOTS - 1) * SPACING
 local BUTTON_SCALE = ATTEMPT_SIZE / 45    -- Blizzard's art is laid out for a 45 px button
 local function BorderExtent(i)
     return SHOW_BORDER and BAR_BORDER[i] * BUTTON_SCALE or 0
@@ -129,7 +128,7 @@ local BORDER_RIGHT, BORDER_BOTTOM = BorderExtent(3), BorderExtent(4)
 
 -- Both parts draw in front of the scrolling combat text, like the cooldown manager.
 local row = CreateFrame("Frame", "TrashUICastHistory", UIParent)
-row:SetSize(HISTORY_WIDTH, SIZE)
+row:SetSize(SLOTS * SIZE, SIZE)            -- widened by the spacing in Layout
 ns.SetLayer(row)
 
 -- The attempt slot's frame: the button plus its border.
@@ -138,10 +137,19 @@ stage:SetSize(BORDER_LEFT + ATTEMPT_SIZE + BORDER_RIGHT, BORDER_TOP + ATTEMPT_SI
 ns.SetLayer(stage)
 stage:Hide()
 
+local slots = {}                          -- history, slots[1] is the leftmost (made below)
+
 local function Layout()
     local px = ns.PixelSize(row)
     local function Snap(value)
         return math.floor(value / px + 0.5) * px
+    end
+    -- History icons SPACING physical px apart, each with a 1 physical px border.
+    row:SetWidth(SLOTS * SIZE + (SLOTS - 1) * SPACING * px)
+    for i, slot in ipairs(slots) do
+        slot:ClearAllPoints()
+        slot:SetPoint("LEFT", row, "LEFT", (i - 1) * (SIZE + SPACING * px), 0)
+        ns.OutlinePixel(slot.border, slot)
     end
     -- History HISTORY_GAP below the rage bar, snapped to whole pixels.
     local base = ns.rageBar
@@ -177,16 +185,13 @@ local function CreateX(parent, angle, size)
     return line
 end
 
--- History slot: a square icon with a 1 px black border. x: its left edge in the row.
-local function CreateHistorySlot(x)
+-- History slot: a square icon with a 1 physical px black border (both placed in Layout).
+local function CreateHistorySlot()
     local slot = CreateFrame("Frame", nil, row)
     slot:SetSize(SIZE, SIZE)
-    slot:SetPoint("LEFT", row, "LEFT", x, 0)
 
-    local border = slot:CreateTexture(nil, "BACKGROUND")
-    border:SetColorTexture(0, 0, 0, 1)
-    border:SetPoint("TOPLEFT", -1, 1)
-    border:SetPoint("BOTTOMRIGHT", 1, -1)
+    slot.border = slot:CreateTexture(nil, "BACKGROUND")
+    slot.border:SetColorTexture(0, 0, 0, 1)
 
     slot.icon = slot:CreateTexture(nil, "ARTWORK")
     slot.icon:SetAllPoints()
@@ -201,9 +206,8 @@ local function CreateHistorySlot(x)
     return slot
 end
 
-local slots = {}                          -- history, slots[1] is the leftmost
 for i = 1, SLOTS do
-    slots[i] = CreateHistorySlot((i - 1) * (SIZE + SPACING))
+    slots[i] = CreateHistorySlot()
 end
 
 -- Attempt slot, laid out like ActionButtonTemplate (a 45 px button) scaled to ATTEMPT_SIZE:
