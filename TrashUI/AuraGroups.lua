@@ -13,8 +13,11 @@ local _, ns = ...
 -- the container shows at most that many copies of the aura) so it can carry its own
 -- glow / flash decorations. All groups in a row share one container, whose built-in flow
 -- layout places the visible icons left to right in config order and resizes the container to
--- fit. The container is anchored by its TOP to the resource bar, so the row grows outward
--- from the center.
+-- fit. The rows stack upward from the swing bar (the rage bar without it), the first row
+-- nearest it. Each row sits in a holder frame one icon tall, offset in physical pixels so
+-- neighbouring rows' borders (and the bottom row's and the swing bar's) share one line; the
+-- container hangs by its TOP from its holder, so a row grows outward from the center and an
+-- empty row keeps its place.
 --
 -- Source: Gethe/wow-ui-source, forever branch, Interface/AddOns/Blizzard_AuraContainer.
 
@@ -32,6 +35,7 @@ local AUTOCAST_CORNER_SCALE = 0.7 -- autocast corner pieces relative to Blizzard
 local DURATION_FONT_SIZE = 16
 local COUNT_FONT_SIZE = 14
 local containers = {} -- { container = frame, unit = string }
+local holders = {}    -- { frame, anchor, gap }: one per row, bottom row first
 
 -- Button decoration ----------------------------------------------------------------
 
@@ -198,10 +202,11 @@ end
 -- alpha 0 and are raised to 1 for as long as the animation group runs (Blizzard shows/hides
 -- them from scripts instead, which aura buttons do not allow). The corners are always shown
 -- while the aura is.
-local function AddAutoCastGlow(button, size, frameLevel)
+-- parent defaults to the button; the full-stacks marker passes its own frame instead.
+local function AddAutoCastGlow(button, size, frameLevel, parent)
     local scale = size / 45
 
-    local holder = CreateFrame("Frame", nil, button)
+    local holder = CreateFrame("Frame", nil, parent or button)
     holder:SetSize(size, size)
     holder:SetPoint("CENTER", button, "CENTER")
     holder:SetFrameLevel(frameLevel)
@@ -277,7 +282,8 @@ local function AddProcGlow(button, size, atlas, frameLevel, parent)
     button:AddAuraShownAnimation(group)
 end
 
--- Full-stacks marker (fullStacks = N): a proc glow that shows only at N or more stacks.
+-- Full-stacks marker (fullStacks = N): a glow that shows only at N or more stacks, in the
+-- aura's glow style ("proc" unless glow = "autocast").
 -- Stack counts are secret in combat, so the check has to happen in Blizzard's code: the
 -- button's application bar is a StatusBar that Blizzard shows only while the stack count is
 -- at least its minApplications. With min = max = N, it is shown exactly at N+ stacks. The bar
@@ -291,7 +297,11 @@ local function AddFullStacksMarker(button, aura, size, frameLevel)
     marker:SetFrameLevel(frameLevel)
     marker:Hide()
 
-    AddProcGlow(button, size, PROC_GLOW_ATLASES.proc, frameLevel, marker)
+    if aura.glow == "autocast" then
+        AddAutoCastGlow(button, size, frameLevel, marker)
+    else
+        AddProcGlow(button, size, PROC_GLOW_ATLASES.proc, frameLevel, marker)
+    end
 
     button:SetApplicationBar(marker, { minApplications = aura.fullStacks, maxApplications = aura.fullStacks })
 end
@@ -341,7 +351,7 @@ local function DecorateButton(button, aura, size)
         AddFullStacksMarker(button, aura, size, cooldown:GetFrameLevel() + 1)
     end
 
-    if aura.glow then
+    if aura.glow and not aura.fullStacks then -- with fullStacks, the marker carries the glow
         local style = aura.glow == true and "proc" or aura.glow
         local atlas = PROC_GLOW_ATLASES[style]
         if atlas then
@@ -386,7 +396,20 @@ local function BuildIncludeSet(aura)
     return include, n
 end
 
-local function CreateRow(rowIndex, row, anchor)
+-- Each holder sits gap physical pixels above its anchor (the swing bar or the row below).
+local function LayoutRows()
+    for _, holder in ipairs(holders) do
+        local px = ns.PixelSize(holder.frame)
+        holder.frame:ClearAllPoints()
+        if holder.anchor then
+            holder.frame:SetPoint("BOTTOM", holder.anchor, "TOP", 0, holder.gap * px)
+        else
+            holder.frame:SetPoint("BOTTOM", UIParent, "CENTER", 0, -120)
+        end
+    end
+end
+
+local function CreateRow(row)
     local layout = config.layout
     local size = layout.iconSize
 
@@ -394,8 +417,6 @@ local function CreateRow(rowIndex, row, anchor)
     -- Blizzard's scrolling combat text lives in MEDIUM strata; stay below it so
     -- proc and damage text is not hidden behind the icons.
     container:SetFrameStrata("LOW")
-    local y = -(layout.offsetY + (rowIndex - 1) * (size + layout.rowSpacing))
-    container:SetPoint("TOP", anchor, "BOTTOM", 0, y)
     container:SetUnit(row.unit)
 
     local groupCount = 0
@@ -429,9 +450,13 @@ local function CreateRow(rowIndex, row, anchor)
         return nil
     end
 
+    local holder = CreateFrame("Frame", nil, UIParent)
+    holder:SetSize(size, size)
+    container:SetPoint("TOP", holder, "TOP")
+
     container:SetEnabled(true)
     container:UpdateAllAuras()
-    return container
+    return container, holder
 end
 
 local function Build()
@@ -443,16 +468,20 @@ local function Build()
         return
     end
 
-    local anchor = ns.rageBar or UIParent
+    local anchor = ns.swingBar or ns.rageBar
+    local gap = config.layout.offsetY
     for rowIndex, row in ipairs(rows) do
-        local ok, result = pcall(CreateRow, rowIndex, row, anchor)
+        local ok, result, holder = pcall(CreateRow, row)
         if not ok then
             ns:Print(("auras: row %d (%s %s) failed: %s"):format(rowIndex, tostring(row.unit),
                 tostring(row.filter), tostring(result)))
         elseif result then
             containers[#containers + 1] = { container = result, unit = row.unit }
+            holders[#holders + 1] = { frame = holder, anchor = anchor, gap = gap }
+            anchor, gap = holder, config.layout.rowSpacing
         end
     end
+    LayoutRows()
 end
 
 -- Events ---------------------------------------------------------------------------
@@ -463,6 +492,8 @@ events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterEvent("PLAYER_FOCUS_CHANGED")
 events:RegisterUnitEvent("UNIT_PET", "player")
+events:RegisterEvent("UI_SCALE_CHANGED")
+events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 
 local function Refresh(unit)
     for _, entry in ipairs(containers) do
@@ -483,6 +514,8 @@ events:SetScript("OnEvent", function(_, event)
         Refresh("focus")
     elseif event == "UNIT_PET" then
         Refresh("pet")
+    elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+        LayoutRows()
     end
 end)
 

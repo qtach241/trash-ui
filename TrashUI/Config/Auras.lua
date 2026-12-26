@@ -5,7 +5,8 @@ local _, ns = ...
 -- =============================================================================
 --
 -- Each class has a list of ROWS. A row watches one SOURCE (unit + aura filter)
--- and shows a centered, auto-growing row of icons below the class resource bar.
+-- and shows a centered, auto-growing row of icons. The rows stack upward from the
+-- swing bar: the first row sits on it, the next on that one, and so on.
 -- Icons appear in the order listed here.
 --
 -- Row fields:
@@ -27,8 +28,14 @@ local _, ns = ...
 --   glow      optional glow while the aura is active:
 --               "proc"       Blizzard's action button proc glow (also: true)
 --               "autocast"   Blizzard's pet autocast sparkles
---   fullStacks       optional stack count: the proc glow shows only at this many
---                    stacks or more (e.g. 5 for Sunder Armor)
+--             What each one means (with rare exceptions):
+--               proc      a proc that enables a spell right now, e.g. Bloodthrill
+--                         lets you use Overpower
+--               autocast  a powerful, very important aura, e.g. a big cooldown such
+--                         as Recklessness, or Sunder Armor at full stacks
+--   fullStacks       optional stack count: the glow shows only at this many
+--                    stacks or more (e.g. 5 for Sunder Armor); proc glow unless
+--                    glow = "autocast"
 --   flash     optional, true: one-shot flash when the aura is gained
 --   maxCount  optional, how many copies to show side by side when the aura is up
 --             more than once (default 1), e.g. 2 for a weapon enchant proc that can
@@ -43,10 +50,10 @@ local _, ns = ...
 
 ns.AuraConfig = {
     layout = {
-        iconSize = 48,
-        spacing = 1,      -- gap between icons
-        rowSpacing = 6,   -- gap between rows
-        offsetY = 6,      -- gap between the resource bar and the first row
+        iconSize = 40,
+        spacing = 1,      -- gap between icons (1: neighbouring borders share one line)
+        rowSpacing = 1,   -- physical px between rows (1: their borders share one line)
+        offsetY = 1,      -- physical px between the swing bar and the first row (1: shared line)
     },
 
     classes = {
@@ -55,8 +62,8 @@ ns.AuraConfig = {
                 unit = "player",
                 filter = "HELPFUL",
                 auras = {
-                    { name = "Shield Wall",    spellIds = { 871 } },
-                    { name = "Last Stand",     spellIds = { 12976 } },
+                    { name = "Shield Wall",    spellIds = { 871 }, glow = "autocast" },
+                    { name = "Last Stand",     spellIds = { 12976 }, glow = "autocast" },
                     { name = "Invulnerability", spellIds = { 3169 } }, -- Limited Invulnerability Potion
                     { name = "Recklessness",   spellIds = { 1719 }, glow = "autocast" },
                     { name = "Elune's Light",  spellIds = { 1259799 }, glow = "autocast" },
@@ -73,10 +80,9 @@ ns.AuraConfig = {
                 filter = "HARMFUL|PLAYER",
                 auras = {
                     { name = "Rend",           spellIds = { 772, 6546, 6547, 6548, 11572, 11573, 11574 } },
-                    -- Sunder Armor is tracked with Blizzard's cooldown manager for now (it has
-                    -- alerts). To bring it back here (shared debuff, so anyone's copy counts):
-                    -- { name = "Sunder Armor", spellIds = { 11597, 11596, 8380, 7405, 7386 },
-                    --   filter = "HARMFUL", fullStacks = 5 },
+                    -- Shared debuff, so anyone's copy counts; the autocast glow shows at 5 stacks.
+                    { name = "Sunder Armor",   spellIds = { 11597, 11596, 8380, 7405, 7386 },
+                      filter = "HARMFUL", fullStacks = 5, glow = "autocast" },
                 },
             },
         },

@@ -1,8 +1,8 @@
 local _, ns = ...
 
 -- Cast history, in two parts:
---   history       7 icons, newest on the right, sitting on the swing bar, centered. Always
---                 shown.
+--   history       7 icons, newest on the right, hanging under the rage bar, centered.
+--                 Always shown.
 --   attempt slot  a larger button in the hollow of the right (threat) crescent. Shown in
 --                 combat only.
 --
@@ -139,12 +139,12 @@ stage:Hide()
 
 local function Layout()
     local px = ns.PixelSize(row)
-    -- History on the swing bar: one pixel up, so the icons' 1 px border lands on the swing
-    -- bar's top border and the two read as one block (as the swing bar sits on the rage bar).
-    local base = ns.swingBar or ns.rageBar
+    -- History under the rage bar: one pixel down, so the icons' 1 px border lands on the rage
+    -- bar's bottom border and the two read as one block (as the swing bar sits on the rage bar).
+    local base = ns.rageBar
     row:ClearAllPoints()
     if base then
-        row:SetPoint("BOTTOM", base, "TOP", 0, px)
+        row:SetPoint("TOP", base, "BOTTOM", 0, -px)
     else
         row:SetPoint("CENTER", UIParent, "CENTER", 0, -120)
     end
