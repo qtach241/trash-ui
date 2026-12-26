@@ -40,7 +40,9 @@ local _, ns = ...
 
 local WIDTH = 420                          -- icon and bar together, narrower than the rage bar
 local HEIGHT = 30
-local ROWS_GAP = 20                        -- from the cooldown rows' bottom line to the bar's border
+-- From the cooldown rows' bottom line to the bar's top border. 27.5 = 33 px at 1.2 px per unit:
+-- with the cast history now flush under the bar, it keeps the history where it was.
+local ROWS_GAP = 27.5
 local CAST_GAP = 80                        -- from the rage bar's bottom edge, without cooldown rows
 local FALLBACK_Y = -307                    -- bar center without a rage bar (where it would be)
 local TEXTURE = "Interface\\Buttons\\WHITE8X8"

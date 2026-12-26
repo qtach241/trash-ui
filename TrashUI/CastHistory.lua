@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Cast history, in two parts:
---   history       7 icons, newest on the right, HISTORY_GAP below the cast bar, centered.
+--   history       7 icons, newest on the right, flush under the cast bar, centered.
 --                 Always shown.
 --   attempt slot  a larger button in the hollow of the right (threat) crescent. Shown in
 --                 combat only.
@@ -58,12 +58,11 @@ local _, ns = ...
 --   Cooldown:SetCooldownFromDurationObject(duration)  the GCD swipe
 
 local SLOTS = 7
-local SIZE = 34                           -- history icon size
+local SIZE = 56                           -- history icon size
 -- Physical px between history icons. Each icon has a 1 px border outside it, so at 1
 -- neighbouring borders overlap into one shared line (like the swing bar on the rage bar); at 2
 -- they touch (a 2 px line); above that the background shows between them.
 local SPACING = 1
-local HISTORY_GAP = 8                     -- from the cast bar's bottom edge to the history's top
 local ATTEMPT_SIZE = 48                   -- the attempt slot's size, frame ring included
 -- px from the right crescent's inner edge (at its mid height) to the attempt slot's border (or
 -- its frame, without the border). The edge curves back toward the center by about 4 px over
@@ -151,11 +150,12 @@ local function Layout()
         slot:SetPoint("LEFT", row, "LEFT", (i - 1) * (SIZE + SPACING * px), 0)
         ns.OutlinePixel(slot.border, slot)
     end
-    -- History HISTORY_GAP below the cast bar, snapped to whole pixels.
+    -- History flush under the cast bar: the icons' 1 px top borders share the cast bar's
+    -- bottom border line.
     local base = ns.castBar
     row:ClearAllPoints()
     if base then
-        row:SetPoint("TOP", base, "BOTTOM", 0, -Snap(HISTORY_GAP))
+        row:SetPoint("TOP", base, "BOTTOM", 0, -px)
     else
         row:SetPoint("CENTER", UIParent, "CENTER", 0, -320)
     end
