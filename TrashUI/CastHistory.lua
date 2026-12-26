@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Cast history, in two parts:
---   history       7 icons, newest on the right, hanging under the rage bar, centered.
+--   history       7 icons, newest on the right, HISTORY_GAP below the rage bar, centered.
 --                 Always shown.
 --   attempt slot  a larger button in the hollow of the right (threat) crescent. Shown in
 --                 combat only.
@@ -63,6 +63,7 @@ local SIZE = 34                           -- history icon size
 -- borders overlap into one shared line (like the swing bar on the rage bar); at 2 they touch
 -- (a 2 px line); above that the background shows between them.
 local SPACING = 1
+local HISTORY_GAP = 118                   -- from the rage bar's bottom edge to the history's top
 local ATTEMPT_SIZE = 48                   -- the attempt slot's size, frame ring included
 -- px from the right crescent's inner edge (at its mid height) to the attempt slot's border (or
 -- its frame, without the border). The edge curves back toward the center by about 4 px over
@@ -139,22 +140,21 @@ stage:Hide()
 
 local function Layout()
     local px = ns.PixelSize(row)
-    -- History under the rage bar: one pixel down, so the icons' 1 px border lands on the rage
-    -- bar's bottom border and the two read as one block (as the swing bar sits on the rage bar).
+    local function Snap(value)
+        return math.floor(value / px + 0.5) * px
+    end
+    -- History HISTORY_GAP below the rage bar, snapped to whole pixels.
     local base = ns.rageBar
     row:ClearAllPoints()
     if base then
-        row:SetPoint("TOP", base, "BOTTOM", 0, -px)
+        row:SetPoint("TOP", base, "BOTTOM", 0, -Snap(HISTORY_GAP))
     else
-        row:SetPoint("CENTER", UIParent, "CENTER", 0, -120)
+        row:SetPoint("CENTER", UIParent, "CENTER", 0, -320)
     end
     -- Attempt slot in the right crescent's hollow: its border's right edge STAGE_GAP short of
     -- the crescent's inner edge, the button (not the uneven border) centered on that edge's
     -- mid height. The inner edge comes from the crescent's shape data (innerX is measured on
     -- the left crescent; the right one is its mirror image).
-    local function Snap(value)
-        return math.floor(value / px + 0.5) * px
-    end
     local gap = Snap(STAGE_GAP)
     local raise = Snap((BORDER_TOP - BORDER_BOTTOM) / 2)
     local crescent, shape = ns.threatCrescent, ns.CrescentShape
