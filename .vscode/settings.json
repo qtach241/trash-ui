@@ -22,7 +22,8 @@
         "RAID_CLASS_COLORS",
         "PlayerCastingBarFrame",
         "INTERRUPTED",
-        "FAILED"
+        "FAILED",
+        "STANDARD_TEXT_FONT"
     ],
     "Lua.runtime.builtin": {
         "basic": "disable",

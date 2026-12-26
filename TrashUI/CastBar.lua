@@ -1,11 +1,12 @@
 local _, ns = ...
 
 -- Player cast bar, replacing Blizzard's (PlayerCastingBarFrame, which is silenced below).
--- WIDTH wide (a bit narrower than the rage and swing bars), centered CAST_GAP below the rage
--- bar: the spell icon on the left, then the bar in the class colour, with the spell name on the
--- left and the seconds left on the right. Channels drain right to left. A latency zone at the
--- end of a cast shows how much of it falls within your latency: the server is that far behind
--- what you see, so moving or cancelling once the fill is in the zone no longer stops the cast.
+-- WIDTH wide (a bit narrower than the rage and swing bars), centered ROWS_GAP below the
+-- cooldown rows under the rage bar (CAST_GAP below the rage bar without them): the spell icon
+-- on the left, then the bar in the class colour, with the spell name on the left and the
+-- seconds left on the right. Channels drain right to left. A latency zone at the end of a cast
+-- shows how much of it falls within your latency: the server is that far behind what you see,
+-- so moving or cancelling once the fill is in the zone no longer stops the cast.
 --
 -- Secret values: the player's cast info is secret while spell casts are restricted, so Lua
 -- never compares or does arithmetic on it. Everything goes straight to widgets instead:
@@ -39,7 +40,8 @@ local _, ns = ...
 
 local WIDTH = 420                          -- icon and bar together, narrower than the rage bar
 local HEIGHT = 30
-local CAST_GAP = 80                        -- from the rage bar's bottom edge to the bar's top
+local ROWS_GAP = 20                        -- from the cooldown rows' bottom line to the bar's border
+local CAST_GAP = 80                        -- from the rage bar's bottom edge, without cooldown rows
 local FALLBACK_Y = -307                    -- bar center without a rage bar (where it would be)
 local TEXTURE = "Interface\\Buttons\\WHITE8X8"
 local BACKGROUND_COLOR = { 0, 0, 0, 0.5 }
@@ -201,13 +203,18 @@ local function Layout()
     divider:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT")
     divider:SetWidth(px)
     frame:ClearAllPoints()
-    if ns.rageBar then
+    local depth = ns.cooldownRowsDepth     -- set by CooldownRows.lua, 0 without rows
+    if ns.rageBar and depth and depth > 0 then
+        -- The bar's 1 px top border (just outside it) starts ROWS_GAP below the rows.
+        frame:SetPoint("TOP", ns.rageBar, "BOTTOM", 0, -(depth + Snap(ROWS_GAP) + px))
+    elseif ns.rageBar then
         frame:SetPoint("TOP", ns.rageBar, "BOTTOM", 0, -Snap(CAST_GAP))
     else
         frame:SetPoint("CENTER", UIParent, "CENTER", 0, FALLBACK_Y)
     end
     LayoutBorder()
 end
+ns.LayoutCastBar = Layout                  -- the cooldown rows call this after their layout
 
 -- Blizzard's bar ------------------------------------------------------------------------
 

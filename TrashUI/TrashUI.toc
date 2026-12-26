@@ -18,4 +18,6 @@ SlamIcon.lua
 CastBar.lua
 Config\Auras.lua
 AuraGroups.lua
+Config\Cooldowns.lua
+CooldownRows.lua
 CastHistory.lua
