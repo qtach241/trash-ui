@@ -1,32 +1,31 @@
 local _, ns = ...
 
--- Slam ready icon (warrior only): the Slam icon, with an action button proc glow, appears
--- right above the melee range indicator while Slam is off cooldown, meaning stand still and
--- Slam (a 1 s cast you'd interrupt by moving). While Slam is cooling down the icon is
--- invisible and you can move freely. Shown in combat only.
+-- Slam icon (warrior only): the Slam icon, right above the melee range indicator, shown in
+-- combat. While Slam is on its own cooldown the icon is desaturated, with a cooldown sweep
+-- and the seconds left, so you can see Slam coming and get ready for it. When Slam comes off
+-- cooldown the icon turns to full colour, drops in with a jolt and gets an action button proc
+-- glow, meaning stand still and Slam (a 1 s cast you'd interrupt by moving).
 --
--- The cooldown may be secret in combat, and a secret can't decide in Lua whether to show the
--- icon. So the icon frame stays shown and its alpha does the work: with readable values we
--- pick 1 or 0 ourselves; with secret ones Frame:SetAlphaFromBoolean lets the game apply the
--- secret "has the cooldown expired" flag directly. The glow is a child of the icon frame, so
--- it is seen exactly when the icon is; its loop simply runs whenever the frame is shown.
+-- Cooldown state, as Blizzard's cooldown manager decides it
+-- (CooldownViewerCooldownItemMixin:CheckCacheCooldownValuesFromSpellCooldown, forever
+-- branch): Slam is on its actual cooldown when its cooldown is active and that is not just the
+-- global cooldown. C_Spell.GetSpellCooldown's isActive and isOnGCD are never secret, so Lua
+-- reads them directly; isOnGCD is only trustworthy on SPELL_UPDATE_COOLDOWN, so the state is
+-- worked out there. The end of the cooldown is seen three ways, whichever comes first: the
+-- sweep's OnCooldownDone, isActive turning false (polled), or the next SPELL_UPDATE_COOLDOWN.
+-- The sweep and its countdown numbers are drawn by the game from a duration object that
+-- leaves out the GCD, so they work while the timings are secret.
 --
 -- Entrance ("impact"): the icon drops in from twice its size, then jolts around a fixed,
--- random-looking criss-cross path in x and y and settles. With a secret cooldown Lua is never
--- told when the icon becomes visible, so the entrance plays when that is expected: on
--- entering combat (Slam is normally ready) and SLAM_COOLDOWN after each Slam cast. Casts are
--- recognised by spell ID or name when readable. In combat the spell ID can be secret; then
--- any spell with a cast time counts, since Slam is the only one a warrior casts in combat.
--- Start and success are paired by castBarID, which is never secret, so instant abilities
--- never count. An entrance at a wrong moment is harmless: the icon is transparent then.
+-- random-looking criss-cross path in x and y and settles. It plays when Slam comes off
+-- cooldown in combat, and on entering combat with Slam ready.
 --
 -- APIs (forever API documentation):
+--   C_Spell.GetSpellCooldown(spell)  isActive / isOnGCD NeverSecret
 --   C_Spell.GetSpellCooldownDuration(spell, ignoreGCD)  duration object for the cooldown
---   duration:HasSecretValues()  never secret; IsZero / HasExpired / GetTotalDuration
---   Frame:SetAlphaFromBoolean(value, alphaIfTrue, alphaIfFalse)  accepts a secret boolean
+--   Cooldown:SetCooldownFromDurationObject(duration)  sweep and countdown from a secret duration
+--   Cooldown:SetCountdownFont(font)  as the cooldown manager's Essential icons
 --   C_Spell.GetSpellTexture(spell)  the icon
---   UNIT_SPELLCAST_START / _SUCCEEDED (unit, castGUID, spellID, castBarID)  spellID secret
---       when restricted, castBarID never secret
 --   AnimationGroup / Scale (SetScaleFrom / SetScaleTo) / Translation (SetOffset)  the entrance
 -- Improved Slam on _forever_: 1 s cast, doesn't reset the swing, 10 s cooldown.
 
@@ -43,11 +42,8 @@ local GAP = 4                             -- px between the melee range indicato
 local BORDER_COLOR = { 0, 0, 0, 1 }
 local GLOW_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
 local GLOW_SCALE = 1.4                    -- glow size relative to the icon, as on action buttons
-local MIN_COOLDOWN = 2                    -- shorter readable cooldowns are the GCD: ignored
+local COUNTDOWN_FONT = "GameFontHighlightHugeOutline" -- the cooldown manager's Essential icons
 local UPDATE_INTERVAL = 0.05
-local SLAM_COOLDOWN = 10                  -- seconds from a Slam cast until Slam is ready
-local SHAKE_LATE = 0.1                    -- shake this long after the expected ready time, so
-                                          -- the icon is already visible
 -- Entrance: drop from DROP_SCALE to full size over DROP_TIME (speeding up), then jolt
 -- through JOLT_PATH (x, y offsets in px from the icon's place, y up) and back to the center,
 -- JOLT_STEP s per move. The path was picked from generated candidates: each jolt crosses near
@@ -62,17 +58,8 @@ local JOLT_PATH = {
 local JOLT_STEP = 0.04
 local PREVIEW_REPLAY = 5                  -- preview replays the shake every this many s
 
+local GetCooldown = C_Spell and C_Spell.GetSpellCooldown
 local GetCooldownDuration = C_Spell and C_Spell.GetSpellCooldownDuration
-local GetSpellName = C_Spell and C_Spell.GetSpellName
-
-local isSlamID = {}
-for _, id in ipairs(SLAM_IDS) do
-    isSlamID[id] = true
-end
-
-local function IsSecret(v)
-    return issecretvalue ~= nil and issecretvalue(v)
-end
 
 -- Frame ---------------------------------------------------------------------------
 
@@ -88,13 +75,23 @@ icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)  -- trim the icon's built-in border
 local LayoutBorder = ns.AddPixelBorder(frame, frame,
     BORDER_COLOR[1], BORDER_COLOR[2], BORDER_COLOR[3], BORDER_COLOR[4])
 
+-- Cooldown sweep and countdown numbers.
+local cooldown = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
+cooldown:SetAllPoints(icon)
+cooldown:SetDrawEdge(false)
+cooldown:SetDrawBling(false)              -- the entrance marks the end instead
+cooldown:SetHideCountdownNumbers(false)
+pcall(cooldown.SetCountdownFont, cooldown, COUNTDOWN_FONT)
+
 -- Proc glow: the looping part of ActionButtonSpellAlertTemplate (Blizzard_ActionBar,
 -- forever branch), a 6x5, 30-frame flipbook, as in AuraGroups.lua. The texture rests at
 -- alpha 0 (a still flipbook shows the whole sprite sheet); the loop's first step raises it.
+-- Shown only while Slam is ready.
 local glowHolder = CreateFrame("Frame", nil, frame)
 glowHolder:SetSize(SIZE * GLOW_SCALE, SIZE * GLOW_SCALE)
 glowHolder:SetPoint("CENTER")
 glowHolder:SetFrameLevel(frame:GetFrameLevel() + 5)
+glowHolder:Hide()
 
 local glow = glowHolder:CreateTexture(nil, "ARTWORK")
 glow:SetAtlas(GLOW_ATLAS)
@@ -117,6 +114,13 @@ glowFlip:SetFlipBookFrameHeight(0)
 glowFlip:SetDuration(1)
 glowFlip:SetOrder(2)
 
+glowHolder:SetScript("OnShow", function()
+    glowLoop:Play()
+end)
+glowHolder:SetScript("OnHide", function()
+    glowLoop:Stop()
+end)
+
 -- Within a group finished animations hold their end state and offsets add up, so each
 -- Translation moves from the previous path point to the next.
 local shake = frame:CreateAnimationGroup()
@@ -137,11 +141,7 @@ for i = 1, #JOLT_PATH + 1 do
     lastX, lastY = point[1], point[2]
 end
 
-frame:SetScript("OnShow", function()
-    glowLoop:Play()
-end)
 frame:SetScript("OnHide", function()
-    glowLoop:Stop()
     shake:Stop()
 end)
 
@@ -169,88 +169,88 @@ local function UpdateIcon()
     icon:SetTexture(ok and texture or SLAM_ICON)
 end
 
--- Ready state ---------------------------------------------------------------------
+-- Cooldown state ------------------------------------------------------------------
 
 local inCombat = false
 local known = false
 local preview = false
+local onCooldown = false                  -- Slam on its own cooldown, not just the GCD
+local wasReady                            -- last applied state; nil = no entrance on the next
 local state = "not checked"               -- for /tui slam debug
-local shakeTimer, previewTicker
-local castingBarID                        -- castBarID of the cast-time spell being cast
-local lastSlam = "none seen"              -- how the last Slam was recognised (debug)
+local previewTicker
 
-local function CancelShakeTimer()
-    if shakeTimer then
-        shakeTimer:Cancel()
-        shakeTimer = nil
-    end
-end
-
--- true / false when the spell ID is readable, nil when it is secret.
-local function IsSlam(spellID)
-    if IsSecret(spellID) or not spellID then
+local function ReadCooldownInfo()
+    if not GetCooldown then
         return nil
     end
-    if isSlamID[spellID] then
-        return true
+    local ok, info = pcall(GetCooldown, SLAM)
+    return ok and info or nil
+end
+
+-- Shows the ready or cooling-down look; plays the entrance when Slam has just become ready.
+local function ApplyState()
+    local ready = not onCooldown
+    icon:SetDesaturated(not ready)
+    glowHolder:SetShown(ready)
+    if ready and wasReady == false then
+        PlayShake()
     end
-    local ok, name = pcall(GetSpellName, spellID)
-    return ok and not IsSecret(name) and name == SLAM
+    wasReady = ready
 end
 
-local function OnSlamCast(how)
-    lastSlam = ("%s at %.1f"):format(how, GetTime())
-    CancelShakeTimer()
-    shakeTimer = C_Timer.NewTimer(SLAM_COOLDOWN + SHAKE_LATE, PlayShake)
+local function SetReady()
+    onCooldown = false
+    cooldown:Clear()
+    ApplyState()
 end
 
--- Only spells with a cast time fire UNIT_SPELLCAST_START; instants go straight to SUCCEEDED.
-local function OnCastStart(castBarID)
-    castingBarID = castBarID
-end
-
-local function OnCastSucceeded(spellID, castBarID)
-    local slam = IsSlam(spellID)
-    if slam then
-        OnSlamCast("by spell ID")
-    elseif slam == nil and castBarID and castBarID == castingBarID then
-        OnSlamCast("as a cast-time spell (secret spell ID)")
-    end
-    castingBarID = nil
-end
-
--- Sets the icon's alpha: 1 while Slam is ready, 0 while it cools down.
-local function UpdateReady()
-    if preview then
-        frame:SetAlpha(1)
-        state = "preview"
+-- On SPELL_UPDATE_COOLDOWN and whenever the icon is (re)shown: work out the state from the
+-- cooldown info and (re)apply the sweep.
+local function UpdateCooldown()
+    local info = ReadCooldownInfo()
+    if not info then
+        state = "ready (no cooldown info)"
+        SetReady()
         return
     end
+    if not (info.isActive and not info.isOnGCD) then   -- both NeverSecret
+        state = info.isActive and "ready (GCD only)" or "ready"
+        SetReady()
+        return
+    end
+    onCooldown = true
     local ok, duration = false, nil
     if GetCooldownDuration then
         ok, duration = pcall(GetCooldownDuration, SLAM, true)
     end
-    if not ok or not duration then
-        frame:SetAlpha(1)
-        state = ok and "ready (no cooldown returned)" or "ready (cooldown API unavailable)"
-        return
+    if ok and duration and pcall(cooldown.SetCooldownFromDurationObject, cooldown, duration) then
+        state = "on cooldown"
+    else
+        state = "on cooldown, but the sweep could not be set"
     end
-    if duration:HasSecretValues() then
-        frame:SetAlphaFromBoolean(duration:HasExpired(), 1, 0)
-        state = "secret: alpha set by the game"
-        return
-    end
-    local ready = duration:IsZero() or duration:HasExpired() or duration:GetTotalDuration() < MIN_COOLDOWN
-    frame:SetAlpha(ready and 1 or 0)
-    state = ready and "ready" or ("cooling down, %.1f s left"):format(duration:GetRemainingDuration())
+    ApplyState()
 end
+
+pcall(cooldown.SetScript, cooldown, "OnCooldownDone", function()
+    if onCooldown then
+        state = "ready (sweep done)"
+        SetReady()
+    end
+end)
 
 local sinceUpdate = 0
 frame:SetScript("OnUpdate", function(_, elapsed)
     sinceUpdate = sinceUpdate + elapsed
-    if sinceUpdate >= UPDATE_INTERVAL then
-        sinceUpdate = 0
-        UpdateReady()
+    if sinceUpdate < UPDATE_INTERVAL then
+        return
+    end
+    sinceUpdate = 0
+    if onCooldown then
+        local info = ReadCooldownInfo()
+        if info and not info.isActive then
+            state = "ready (cooldown inactive)"
+            SetReady()
+        end
     end
 end)
 
@@ -272,7 +272,7 @@ end
 
 local function Refresh()
     frame:SetShown(preview or (known and inCombat))
-    UpdateReady()
+    UpdateCooldown()
 end
 
 local events = CreateFrame("Frame")
@@ -282,17 +282,13 @@ events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("SPELLS_CHANGED")
-events:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
-events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 
-events:SetScript("OnEvent", function(_, event, ...)
-    if event == "UNIT_SPELLCAST_START" then
-        local _, _, _, castBarID = ...
-        OnCastStart(castBarID)
-        return
-    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-        local _, _, spellID, castBarID = ...
-        OnCastSucceeded(spellID, castBarID)
+events:SetScript("OnEvent", function(_, event)
+    if event == "SPELL_UPDATE_COOLDOWN" then
+        if frame:IsShown() then
+            UpdateCooldown()
+        end
         return
     end
     if event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
@@ -304,17 +300,17 @@ events:SetScript("OnEvent", function(_, event, ...)
         Layout()
     elseif event == "PLAYER_REGEN_DISABLED" then
         inCombat = true
+        wasReady = nil                    -- the entrance below covers entering combat
     elseif event == "PLAYER_REGEN_ENABLED" then
         inCombat = false
-        CancelShakeTimer()
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "SPELLS_CHANGED" then
         known = IsSlamKnown()
         UpdateIcon()
     end
     Refresh()
-    if event == "PLAYER_REGEN_DISABLED" then
-        PlayShake() -- Slam is normally ready when combat starts
+    if event == "PLAYER_REGEN_DISABLED" and not onCooldown then
+        PlayShake()
     end
 end)
 
@@ -322,6 +318,8 @@ end)
 
 local SlamIcon = ns:RegisterModule("slam", {})
 
+-- Preview shows the icon out of combat with its real state, and replays the entrance every
+-- PREVIEW_REPLAY s while Slam is ready.
 function SlamIcon:OnSlashCommand(args)
     args = args and args:lower() or ""
     if args == "preview" then
@@ -333,14 +331,21 @@ function SlamIcon:OnSlashCommand(args)
         end
         Refresh()
         if preview then
-            PlayShake()
-            previewTicker = C_Timer.NewTicker(PREVIEW_REPLAY, PlayShake)
+            if not onCooldown then
+                PlayShake()
+            end
+            previewTicker = C_Timer.NewTicker(PREVIEW_REPLAY, function()
+                if not onCooldown then
+                    PlayShake()
+                end
+            end)
         end
     elseif args == "debug" then
-        UpdateReady()
+        local info = ReadCooldownInfo()
         ns:Print(("slam: known %s, in combat %s, shown %s, %s"):format(
             tostring(known), tostring(inCombat), tostring(frame:IsShown()), state))
-        ns:Print(("  last Slam cast recognised: %s (now %.1f)"):format(lastSlam, GetTime()))
+        ns:Print(("  cooldown info: isActive %s, isOnGCD %s"):format(
+            tostring(info and info.isActive), tostring(info and info.isOnGCD)))
     else
         ns:Print("usage: /tui slam preview | debug")
     end
