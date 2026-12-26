@@ -23,7 +23,8 @@
         "PlayerCastingBarFrame",
         "INTERRUPTED",
         "FAILED",
-        "STANDARD_TEXT_FONT"
+        "STANDARD_TEXT_FONT",
+        "SOUNDKIT"
     ],
     "Lua.runtime.builtin": {
         "basic": "disable",
