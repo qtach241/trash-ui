@@ -1,8 +1,8 @@
 local _, ns = ...
 
--- Warrior rage bar: semi-transparent black background, fills left to right with current rage (coloured
--- by stance), with tick marks
--- at important rage breakpoints. Not created at all for other classes.
+-- Warrior rage bar: semi-transparent black background, fills left to right with current rage in
+-- red, with tick marks at important rage breakpoints. Not created at all for other classes.
+-- (Stance is shown by Blizzard's cooldown manager, so the bar no longer changes colour by stance.)
 
 local _, playerClass = UnitClass("player")
 if playerClass ~= "WARRIOR" then
@@ -12,15 +12,7 @@ end
 local WIDTH = 500
 local HEIGHT = 30
 local TEXTURE = "Interface\\Buttons\\WHITE8X8"
-local RAGE_COLOR = { 0.70, 0.00, 0.00 } -- default / berserker stance
-
--- Fill colour per stance, matched by the active stance's spell name (not spell ID: forever uses
--- its own IDs). Unknown or no stance uses RAGE_COLOR. Names are enUS.
-local STANCE_COLORS = {
-    ["Battle Stance"]    = { 0.70, 0.58, 0.00 }, -- yellow, darkened so the white ticks stand out
-    ["Defensive Stance"] = { 0.00, 0.10, 0.45 }, -- dark navy blue
-    ["Berserker Stance"] = RAGE_COLOR,           -- red
-}
+local RAGE_COLOR = { 0.70, 0.00, 0.00 } -- red, in every stance
 
 local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.5 }
 local TEXT_PADDING = 4
@@ -119,34 +111,6 @@ local function UpdateMax()
     LayoutTicks(maxRage)
 end
 
-local function GetSpellNameCompat(spellID)
-    if C_Spell and C_Spell.GetSpellName then
-        return C_Spell.GetSpellName(spellID)
-    end
-    return (GetSpellInfo(spellID))
-end
-
--- Returns stance bar index, spellID and name of the active stance, or nil if none.
--- GetShapeshiftForm() is the active stance bar row (plain in combat, per Yara-addon's notes);
--- GetShapeshiftFormID() is not used because it returns nil for warrior stances.
-local function GetActiveStance()
-    local index = GetShapeshiftForm()
-    if not index or IsSecret(index) or index <= 0 then
-        return nil
-    end
-    local _, _, _, spellID = GetShapeshiftFormInfo(index)
-    if not spellID or IsSecret(spellID) then
-        return index
-    end
-    return index, spellID, GetSpellNameCompat(spellID)
-end
-
-local function UpdateColor()
-    local _, _, name = GetActiveStance()
-    local c = (name and STANCE_COLORS[name]) or RAGE_COLOR
-    bar:SetStatusBarColor(c[1], c[2], c[3])
-end
-
 local function UpdateValue()
     -- Passed straight through: StatusBar:SetValue and FontString:SetFormattedText accept secret
     -- values on clients that have them.
@@ -160,8 +124,6 @@ end
 bar:RegisterEvent("PLAYER_ENTERING_WORLD")
 bar:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
 bar:RegisterUnitEvent("UNIT_MAXPOWER", "player")
-bar:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-bar:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
 bar:RegisterEvent("UI_SCALE_CHANGED")
 bar:RegisterEvent("DISPLAY_SIZE_CHANGED")
 
@@ -172,9 +134,6 @@ bar:SetScript("OnEvent", function(_, event, _, powerToken)
         LayoutBorder()
         UpdateMax()
         UpdateValue()
-        UpdateColor()
-    elseif event == "UPDATE_SHAPESHIFT_FORM" or event == "UPDATE_SHAPESHIFT_FORMS" then
-        UpdateColor()
     elseif powerToken == "RAGE" then
         if event == "UNIT_MAXPOWER" then
             UpdateMax()
@@ -191,9 +150,6 @@ function RageBar:OnSlashCommand(args)
         local max = UnitPowerMax("player", POWER_TYPE)
         ns:Print(("rage: %s / %s"):format(IsSecret(value) and "<secret>" or tostring(value),
             IsSecret(max) and "<secret>" or tostring(max)))
-        local index, spellID, name = GetActiveStance()
-        ns:Print(("stance: index %s, spellID %s, name %s -> %s"):format(tostring(index), tostring(spellID),
-            tostring(name), (name and STANCE_COLORS[name]) and "stance colour" or "default colour"))
     else
         ns:Print("usage: /tui rage debug")
     end
