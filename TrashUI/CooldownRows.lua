@@ -18,11 +18,13 @@ local _, ns = ...
 --   proc glow    SPELL_ACTIVATION_OVERLAY_GLOW_SHOW / _HIDE and IsSpellOverlayed, drawn as the
 --                action button proc loop (as the aura rows and the Slam icon)
 --   charges      C_Spell.GetSpellCharges: the count, when maxCharges (NeverSecret) is over 1
---   items        equipped items (trinkets) as CheckCacheCooldownValuesFromEquippedItem:
---                GetInventoryItemCooldown("player", slot), desaturated unless isOnGCD; shown
---                only while equipped (PLAYER_EQUIPMENT_CHANGED), updated on BAG_UPDATE_COOLDOWN.
---                Items in your bags (potions): C_Item.GetItemCooldown(itemID), with the count
---                you carry; shown only while you have at least one (BAG_UPDATE_DELAYED)
+--   items        equipped (trinkets) or carried in the bags (potions, and swapped-out trinkets,
+--                so you can see when to swap them back in); shown only while you have one
+--                (PLAYER_EQUIPMENT_CHANGED, BAG_UPDATE_DELAYED). Cooldown from
+--                GetInventoryItemCooldown("player", slot) when equipped, else
+--                C_Item.GetItemCooldown(itemID), as CheckCacheCooldownValuesFromEquippedItem;
+--                cooldowns no longer than the GCD aren't counted as the actual cooldown.
+--                Carried non-equipment (potions) shows its count.
 --
 -- ns.cooldownRowsDepth: how far below the rage bar's bottom edge the rows' lowest border line
 -- ends (0 with no rows shown). The cast bar hangs below it (ns.LayoutCastBar, called after
@@ -67,14 +69,18 @@ local FIRST_SLOT, LAST_SLOT = 1, 19        -- equipment slots searched for item 
 local GetCooldown = C_Spell and C_Spell.GetSpellCooldown
 local GetCooldownDuration = C_Spell and C_Spell.GetSpellCooldownDuration
 
+local function Returns(ok, ...)
+    if ok then
+        return ...
+    end
+end
+
+-- Calls func, returning all its results, or nothing if it is missing or errors.
 local function Call(func, ...)
     if not func then
         return nil
     end
-    local ok, a, b = pcall(func, ...)
-    if ok then
-        return a, b
-    end
+    return Returns(pcall(func, ...))
 end
 
 -- Buttons ---------------------------------------------------------------------------------
@@ -237,13 +243,16 @@ local function IsItemEntry(entry)
     return type(entry) == "table" and (entry.item ~= nil or entry.itemIds ~= nil)
 end
 
--- Sets button.spellID, or button.itemID (and itemSlot when equipped); button.shown is true
--- when the entry is shown.
+-- Sets button.spellID, or button.itemID (and itemSlot when equipped, and equippable); button.
+-- shown is true when the entry is shown.
 local function ResolveButton(button)
     local entry = button.entry
-    button.spellID, button.itemSlot, button.itemID = nil, nil, nil
+    button.spellID, button.itemSlot, button.itemID, button.equippable = nil, nil, nil, nil
     if IsItemEntry(entry) then
         button.itemSlot, button.itemID = ResolveItem(entry)
+        if button.itemID then
+            button.equippable = Call(C_Item and C_Item.IsEquippableItem, button.itemID) == true
+        end
     else
         button.spellID = ResolveSpell(entry)
     end
@@ -282,27 +291,32 @@ local function UpdateColor(button)
 end
 
 -- An item's cooldown (equipped or in the bags): returns whether it is on its actual cooldown.
-local function SetItemCooldown(button)
-    local start, duration, enable, isOnGCD
+-- An item's start, duration, enable and isOnGCD (the last only when equipped).
+local function ReadItemCooldown(button)
     if button.itemSlot then
-        start, duration, enable, isOnGCD = Call(GetInventoryItemCooldown, "player",
-            button.itemSlot)
-    else
-        start, duration, enable = Call(C_Item and C_Item.GetItemCooldown, button.itemID)
+        return Call(GetInventoryItemCooldown, "player", button.itemSlot)
     end
+    return Call(C_Item and C_Item.GetItemCooldown, button.itemID)
+end
+
+local function SetItemCooldown(button)
+    local start, duration, enable, isOnGCD = ReadItemCooldown(button)
     if start == nil then
         button.cooldown:Clear()
         return false
     end
     if issecretvalue and (issecretvalue(start) or issecretvalue(duration)) then
-        if not pcall(button.cooldown.SetCooldown, button.cooldown, start, duration) then
+        local ok, err = pcall(button.cooldown.SetCooldown, button.cooldown, start, duration)
+        button.itemCooldownError = not ok and tostring(err) or nil
+        if not ok then
             button.cooldown:Clear()
         end
         return false                       -- can't tell; drawn in colour
     end
     local enabled = enable == 1 or enable == true
     if enabled and start > 0 and duration > 0 then
-        button.cooldown:SetCooldown(start, duration)
+        local ok, err = pcall(button.cooldown.SetCooldown, button.cooldown, start, duration)
+        button.itemCooldownError = not ok and tostring(err) or nil
         return not isOnGCD and duration > GCD_MAX
     end
     button.cooldown:Clear()
@@ -341,7 +355,8 @@ local function UpdateCooldown(button)
 end
 
 local function UpdateCharges(button)
-    if button.itemID and not button.itemSlot then -- a bag item: how many you carry
+    if button.itemID and not button.itemSlot and not button.equippable then
+        -- a bag item (a potion): how many you carry
         button.count:SetText(ItemCount(button.itemID))
         button.count:Show()
         return
@@ -588,6 +603,17 @@ function CooldownRows:OnSlashCommand(args)
                         button.itemSlot and ("in slot " .. button.itemSlot)
                             or ("in bags x" .. ItemCount(button.itemID)),
                         tostring(button.onCooldown)))
+                    local start, duration, enable, isOnGCD = ReadItemCooldown(button)
+                    if issecretvalue and (issecretvalue(start) or issecretvalue(duration)) then
+                        ns:Print("    item cooldown API: secret values")
+                    else
+                        ns:Print(("    item cooldown API: start %s, duration %s, enable %s, gcd %s, now %.1f"):format(
+                            tostring(start), tostring(duration), tostring(enable),
+                            tostring(isOnGCD), GetTime()))
+                    end
+                    if button.itemCooldownError then
+                        ns:Print("    SetCooldown error: " .. button.itemCooldownError)
+                    end
                 elseif id then
                     local usable, noPower = Call(C_Spell.IsSpellUsable, id)
                     ns:Print(("  %s: spell %d, on cooldown %s, usable %s%s, range %s, glow %s"):format(
