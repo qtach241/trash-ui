@@ -19,7 +19,10 @@
         "StanceBar",
         "KeybindFrames_InQuickKeybindMode",
         "InputUtil",
-        "RAID_CLASS_COLORS"
+        "RAID_CLASS_COLORS",
+        "PlayerCastingBarFrame",
+        "INTERRUPTED",
+        "FAILED"
     ],
     "Lua.runtime.builtin": {
         "basic": "disable",

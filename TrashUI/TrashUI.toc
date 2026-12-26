@@ -15,6 +15,7 @@ SwingBar.lua
 CrescentShape.lua
 Crescents.lua
 SlamIcon.lua
+CastBar.lua
 Config\Auras.lua
 AuraGroups.lua
 CastHistory.lua
