@@ -42,8 +42,11 @@ end
 local SLAM = "Slam"                       -- by name (enUS), so whichever rank is known is used
 local SLAM_IDS = { 1464, 11604, 11605, 1240193 } -- every rank (Yara's forever bindings)
 local SLAM_ICON = 132340                  -- fallback icon file ID
-local SIZE = 60
-local GAP = 4                             -- px between the melee range indicator and the icon
+local SIZE = 72
+-- From the melee range indicator's top to the icon's bottom: 129 units, 155 physical px at
+-- 1.2 px per unit (was 4 units, before the icon moved 150 px up).
+local GAP = 129
+local COOLDOWN_ALPHA = 0.4                -- the icon's opacity while Slam is on cooldown
 local BORDER_COLOR = { 0, 0, 0, 1 }
 local GLOW_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
 local GLOW_SCALE = 1.4                    -- glow size relative to the icon, as on action buttons
@@ -217,6 +220,7 @@ end
 local function ApplyState()
     local ready = not onCooldown
     icon:SetDesaturated(not ready)
+    frame:SetAlpha(ready and 1 or COOLDOWN_ALPHA)
     glowHolder:SetShown(ready)
     if ready and wasReady == false then
         PlayShake()
