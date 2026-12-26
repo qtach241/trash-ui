@@ -20,6 +20,9 @@ local _, ns = ...
 -- random-looking criss-cross path in x and y and settles. It plays when Slam comes off
 -- cooldown in combat, and on entering combat with Slam ready.
 --
+-- Alarm: while in combat with Slam ready, a short alarm sound plays every ALARM_INTERVAL s,
+-- starting the moment Slam becomes ready; it stops when Slam goes on cooldown or combat ends.
+--
 -- APIs (forever API documentation):
 --   C_Spell.GetSpellCooldown(spell)  isActive / isOnGCD NeverSecret
 --   C_Spell.GetSpellCooldownDuration(spell, ignoreGCD)  duration object for the cooldown
@@ -27,6 +30,8 @@ local _, ns = ...
 --   Cooldown:SetCountdownFont(font)  as the cooldown manager's Essential icons
 --   C_Spell.GetSpellTexture(spell)  the icon
 --   AnimationGroup / Scale (SetScaleFrom / SetScaleTo) / Translation (SetOffset)  the entrance
+--   PlaySound(soundKitID, channel)  the alarm (secret arguments refused from addon code; ours
+--     is a constant)
 -- Improved Slam on _forever_: 1 s cast, doesn't reset the swing, 10 s cooldown.
 
 local _, playerClass = UnitClass("player")
@@ -57,6 +62,10 @@ local JOLT_PATH = {
 }
 local JOLT_STEP = 0.04
 local PREVIEW_REPLAY = 5                  -- preview replays the shake every this many s
+local ALARM_ENABLED = true
+local ALARM_SOUND = SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3 or 12889
+local ALARM_CHANNEL = "Master"            -- plays even with sound effects turned down
+local ALARM_INTERVAL = 1.5                -- s between plays while Slam is ready
 
 local GetCooldown = C_Spell and C_Spell.GetSpellCooldown
 local GetCooldownDuration = C_Spell and C_Spell.GetSpellCooldownDuration
@@ -178,6 +187,23 @@ local onCooldown = false                  -- Slam on its own cooldown, not just 
 local wasReady                            -- last applied state; nil = no entrance on the next
 local state = "not checked"               -- for /tui slam debug
 local previewTicker
+local alarmTicker
+
+local function PlayAlarm()
+    PlaySound(ALARM_SOUND, ALARM_CHANNEL)
+end
+
+-- Starts or stops the alarm loop to match the state: in combat with Slam known and ready.
+local function UpdateAlarm()
+    local wanted = ALARM_ENABLED and inCombat and known and not onCooldown
+    if wanted and not alarmTicker then
+        PlayAlarm()
+        alarmTicker = C_Timer.NewTicker(ALARM_INTERVAL, PlayAlarm)
+    elseif not wanted and alarmTicker then
+        alarmTicker:Cancel()
+        alarmTicker = nil
+    end
+end
 
 local function ReadCooldownInfo()
     if not GetCooldown then
@@ -196,6 +222,7 @@ local function ApplyState()
         PlayShake()
     end
     wasReady = ready
+    UpdateAlarm()
 end
 
 local function SetReady()
