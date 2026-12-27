@@ -94,5 +94,6 @@ ns.Classes.WARRIOR = {
     castSounds = {
         "Death Wish",
         "Recklessness",
+        "Sweeping Strikes",
     },
 }
