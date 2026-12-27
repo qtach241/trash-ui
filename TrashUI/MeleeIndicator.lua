@@ -4,6 +4,11 @@ local _, ns = ...
 --   No target                -> hidden
 --   Target in melee range    -> green
 --   Target out of melee range -> red
+--
+-- Sound (in combat only): when the target leaves melee range, the one change that needs your
+-- attention (coming back into range means you've already fixed it). A change must hold for
+-- SOUND_HOLD s before it plays, so standing at the edge of melee range doesn't stutter.
+-- Changing target, or the target dying, takes the new state silently.
 
 local RangeCheck = LibStub("LibRangeCheck-3.0")
 
@@ -39,6 +44,13 @@ local MELEE_SPELL_MAX_RANGE = 5
 -- LibRangeCheck's closest checker. This is an estimate, not true ability range.
 local FALLBACK_MAX_RANGE = 5
 local UPDATE_INTERVAL = 0.1
+
+local SOUND_ENABLED = true
+-- None; e.g. SOUNDKIT.UI_GARRISON_MISSION_COMPLETE_MISSION_SUCCESS for one.
+local SOUND_IN_RANGE = nil
+local SOUND_OUT_OF_RANGE = SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959
+local SOUND_CHANNEL = "SFX"
+local SOUND_HOLD = 0.2                    -- s a range change must last before its sound plays
 
 local COLOR_IN_RANGE  = { 0.1, 0.9, 0.1, 0.9 }
 local COLOR_OUT_RANGE = { 0.9, 0.1, 0.1, 0.9 }
@@ -187,9 +199,50 @@ local function IsTargetInMelee()
     return maxRange ~= nil and maxRange <= FALLBACK_MAX_RANGE
 end
 
+-- Range sounds ----------------------------------------------------------------
+
+local heardInMelee                         -- the state last sounded (or taken silently); nil = none
+local pendingInMelee, pendingSince         -- a change waiting out SOUND_HOLD
+
+local function ResetSound()
+    heardInMelee, pendingInMelee = nil, nil
+end
+
+local function UpdateSound(inMelee)
+    if not (SOUND_ENABLED and UnitAffectingCombat("player"))
+        or not UnitExists("target") or UnitIsDeadOrGhost("target") then
+        ResetSound()
+        return
+    end
+    if heardInMelee == nil then            -- new target, or just entered combat: no sound
+        heardInMelee = inMelee
+        return
+    end
+    if inMelee == heardInMelee then
+        pendingInMelee = nil
+        return
+    end
+    if pendingInMelee ~= inMelee then
+        pendingInMelee, pendingSince = inMelee, GetTime()
+        return
+    end
+    if GetTime() - pendingSince >= SOUND_HOLD then
+        local sound = SOUND_OUT_OF_RANGE
+        if inMelee then
+            sound = SOUND_IN_RANGE
+        end
+        if sound then
+            PlaySound(sound, SOUND_CHANNEL)
+        end
+        heardInMelee, pendingInMelee = inMelee, nil
+    end
+end
+
 local function UpdateColor()
-    local c = IsTargetInMelee() and COLOR_IN_RANGE or COLOR_OUT_RANGE
+    local inMelee = IsTargetInMelee()
+    local c = inMelee and COLOR_IN_RANGE or COLOR_OUT_RANGE
     icon:SetVertexColor(c[1], c[2], c[3], c[4])
+    UpdateSound(inMelee)
 end
 
 local function OnUpdate(_, elapsed)
@@ -202,6 +255,7 @@ local function OnUpdate(_, elapsed)
 end
 
 local function Refresh()
+    ResetSound()                           -- a new target's state is taken silently
     if UnitExists("target") or preview then
         UpdateColor()
         frame:Show()
