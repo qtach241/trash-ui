@@ -55,7 +55,7 @@ ns.CdAlertConfig = {
     classes = {
         WARRIOR = {
             -- Improved Slam on _forever_: 1 s cast, doesn't reset the swing, 10 s cooldown.
-            { name = "Slam", linger = true, glow = "proc", announce = true, cooldown = 10 },
+            { name = "Slam", announce = true, cooldown = 10 },
         },
     },
 }
