@@ -43,6 +43,7 @@ ns.CooldownConfig = {
                 "Spearing Strike",
                 "Overpower",
                 "Mortal Strike",
+                "Bloodthirst",
                 "Slam",
                 "Whirlwind",
                 "Sweeping Strikes",
