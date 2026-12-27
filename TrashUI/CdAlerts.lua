@@ -47,11 +47,9 @@ local _, ns = ...
 --   C_Spell.GetSpellTexture(spell)  the icon
 --   AnimationGroup / Scale / Translation / Alpha / Rotation / FlipBook  the animations
 --   PlaySound(soundKitID, channel)  an alert's sound kit
---   PlaySoundFile(path, channel)  sound files and voice clips; returns willPlay (a legacy
---     global, not in the generated documentation; BugSack and ThreatClassic2 use it on
---     _forever_)
---   C_VoiceChat.GetTtsVoices / SpeakText(voiceID, text, rate, volume, overlap)  the spoken
---     fallback
+--   PlaySoundFile(path, channel)  an alert's sound file; returns willPlay (a legacy global, not
+--     in the generated documentation; BugSack and ThreatClassic2 use it on _forever_)
+--   ns.Voice (Voice.lua)  the announcement clips and their spoken fallback
 
 local CdAlerts = ns:RegisterModule("alerts", {})
 
@@ -102,17 +100,10 @@ local PROC_SCALE = 1.4                    -- proc glow size relative to the icon
 local AUTOCAST_PAD = 5                    -- px the autocast ants are pushed outward
 local AUTOCAST_CORNER_SCALE = 0.7         -- autocast corner pieces relative to Blizzard's
 
-local MEDIA = "Interface\\AddOns\\TrashUI\\Media\\"
-local VOICE_FILES = MEDIA .. "Voice\\"     -- <folder>/<name>.ogg, as in VoiceClips.lua
-local VOICE = "Zira"                      -- fallback: part of the voice's name; else the first
-local VOICE_RATE = 2                      -- speech rate, -10 (slow) .. 10 (fast)
-local VOICE_VOLUME = 100                  -- 0 .. 100
-
 local GetCooldown = C_Spell and C_Spell.GetSpellCooldown
 local GetCooldownDuration = C_Spell and C_Spell.GetSpellCooldownDuration
-local GetTtsVoices = C_VoiceChat and C_VoiceChat.GetTtsVoices
-local SpeakText = C_VoiceChat and C_VoiceChat.SpeakText
 local PlayFile = PlaySoundFile
+local Voice = ns.Voice
 local GetBaseCooldown = GetSpellBaseCooldown
 
 local function Returns(ok, ...)
@@ -193,33 +184,6 @@ local function PlayAlertSound(alert)
     elseif type(sound) == "string" then
         Call(PlayFile, sound, SOUND_CHANNEL)
     end
-end
-
--- The voice whose name contains VOICE, else the first; nil without voices.
-local function TtsVoice()
-    local voices = Call(GetTtsVoices)
-    if type(voices) ~= "table" or not voices[1] then
-        return nil
-    end
-    for _, voice in ipairs(voices) do
-        if voice.name and voice.name:find(VOICE, 1, true) then
-            return voice.voiceID
-        end
-    end
-    return voices[1].voiceID
-end
-
--- Plays a clip (path, or nil), else speaks text. Returns how it went, for /tui alerts debug.
-local function Say(path, text)
-    if path and Call(PlayFile, path, SOUND_CHANNEL) then
-        return text .. " (clip)"
-    end
-    local voiceID = TtsVoice()
-    if voiceID and SpeakText then
-        Call(SpeakText, voiceID, text, VOICE_RATE, VOICE_VOLUME, true)
-        return text .. " (spoken)"
-    end
-    return text .. " (no voice)"
 end
 
 local voiceOwner, voiceUntil = nil, 0     -- the alert announcing, and until when
@@ -373,12 +337,6 @@ local function ResolveSpell(entry)
     end
 end
 
--- A spell's clip name: lower case, spaces as underscores, nothing but letters, digits and
--- underscores ("Death Wish" -> death_wish, "Elune's Light" -> elunes_light).
-local function ClipName(name)
-    return (name:lower():gsub("%s+", "_"):gsub("[^%w_]", ""))
-end
-
 local function CreateAlert(entry, index)
     local options = type(entry) == "table" and entry or {}
     local name = EntryName(entry)
@@ -391,15 +349,10 @@ local function CreateAlert(entry, index)
 
     -- The announcement clip and how long before ready it starts (its speech's end), or the
     -- spoken fallback's lead without one.
-    local clipKey = "Announce/" .. ClipName(name)
-    local clip = ns.VoiceClips and ns.VoiceClips[clipKey]
+    local path, clip = Voice.Clip("Announce", name)
     alert.announceText = name .. " ready in 3, 2, 1"
-    if clip then
-        alert.announcePath = VOICE_FILES .. clipKey:gsub("/", "\\") .. ".ogg"
-        alert.announceLead = clip.finish
-    else
-        alert.announceLead = TTS_LEAD
-    end
+    alert.announcePath = path
+    alert.announceLead = clip and clip.finish or TTS_LEAD
 
     local frame = CreateFrame("Frame", "TrashUICdAlert" .. index, row)
     frame:SetSize(SIZE, SIZE)
@@ -541,7 +494,7 @@ local function ScheduleAnnouncement(alert, remaining)
     end
     After(alert, startAt, function()
         if ClaimVoice(alert, alert.announceLead) then
-            lastVoice = Say(alert.announcePath, alert.announceText)
+            lastVoice = Voice.Say(alert.announcePath, alert.announceText)
         end
     end)
 end
@@ -745,7 +698,7 @@ local function PrintDebug()
         if alert.entry.announce then
             ns:Print(("    announce clip %s, starts %.2f s before ready, fallback voice %s")
                 :format(alert.announcePath or "none (spoken)", alert.announceLead,
-                tostring(TtsVoice())))
+                tostring(Voice.TtsVoice())))
         end
     end
 end

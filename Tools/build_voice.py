@@ -3,9 +3,10 @@
 Input:
   Tools/Source/Voice/<folder>/<name>.mp3 (or .wav / .ogg)   the clips as recorded or generated
                                    (e.g. ElevenLabs MP3s), in the folder they are used from,
-                                   e.g. Announce (a cooldown alert's whole line, "Slam ready
-                                   in 3, 2, 1"; <name> is the spell's name in lower case,
-                                   spaces as underscores, other marks left out: death_wish)
+                                   Announce (a cooldown alert's whole line, "Slam ready in 3,
+                                   2, 1") or Cast (a cast sound, the spell's name: "Death
+                                   Wish"); <name> is the spell's name in lower case, spaces as
+                                   underscores, other marks left out (death_wish)
 Output:
   TrashUI/Media/Voice/<folder>/<name>.ogg   each clip processed:
       - high-pass at 150 Hz and a dip at 300 Hz: less rumble and mud, which game sounds bury
@@ -13,7 +14,8 @@ Output:
         voice is understood by, and where it rises above combat noise
       - compression, then the speech raised to TARGET_RMS dBFS with a look-ahead limiter
         keeping peaks under -1 dBFS: louder without clipping
-  The length and the words' timing don't change.
+  The length and the words' timing don't change. A clip already built from its current source
+  (by the current script) is left as it is.
   TrashUI/VoiceClips.lua   each clip's length and where its speech starts and ends (s from the
                            clip's start), which the addon times the clips by: the game can't
                            tell how long a sound file is.
@@ -126,6 +128,24 @@ def write_timings(clips):
     print(f"{os.path.relpath(TIMINGS, ROOT)}: {len(clips)} clips")
 
 
+def measure(target):
+    """Timings of a clip that is already built; returns its length and speech start and end."""
+    y, rate = sf.read(target)
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    start, end = speech_span(y, rate)
+    return len(y) / rate, start, end
+
+
+def up_to_date(source, target):
+    """True when target was built after both source and this script changed (re-encoding an
+    unchanged clip would only churn its bytes)."""
+    if not os.path.exists(target):
+        return False
+    built = os.path.getmtime(target)
+    return built >= os.path.getmtime(source) and built >= os.path.getmtime(__file__)
+
+
 def main():
     sources = [p for p in glob.glob(os.path.join(SOURCE, "*", "*"))
                if os.path.splitext(p)[1].lower() in (".mp3", ".wav", ".ogg")]
@@ -133,7 +153,12 @@ def main():
     for source in sorted(sources):
         folder = os.path.basename(os.path.dirname(source))
         name = os.path.splitext(os.path.basename(source))[0]
-        clips[f"{folder}/{name}"] = build(source, os.path.join(OUTPUT, folder, name + ".ogg"))
+        target = os.path.join(OUTPUT, folder, name + ".ogg")
+        if up_to_date(source, target):
+            clips[f"{folder}/{name}"] = measure(target)
+            print(f"{os.path.relpath(target, ROOT)}: up to date")
+        else:
+            clips[f"{folder}/{name}"] = build(source, target)
     write_timings(clips)
 
 

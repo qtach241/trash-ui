@@ -14,9 +14,12 @@ RageBar.lua
 SwingBar.lua
 CrescentShape.lua
 Crescents.lua
-Config\CdAlerts.lua
 VoiceClips.lua
+Voice.lua
+Config\CdAlerts.lua
 CdAlerts.lua
+Config\CastSounds.lua
+CastSounds.lua
 CastBar.lua
 Config\Auras.lua
 AuraGroups.lua
