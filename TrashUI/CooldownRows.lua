@@ -16,7 +16,7 @@ local _, ns = ...
 --                usable white, lacking power ITEM_NOT_ENOUGH_MANA_COLOR, else ITEM_NOT_USABLE_COLOR
 --   range        C_Spell.EnableSpellRangeCheck + SPELL_RANGE_CHECK_UPDATE, as OnCooldownIDSet
 --   proc glow    SPELL_ACTIVATION_OVERLAY_GLOW_SHOW / _HIDE and IsSpellOverlayed, drawn as the
---                action button proc loop (as the aura rows and the Slam icon)
+--                action button proc loop (as the aura rows and the cooldown alerts)
 --   charges      C_Spell.GetSpellCharges: the count, when maxCharges (NeverSecret) is over 1
 --   items        equipped (trinkets) or carried in the bags (potions, and swapped-out trinkets,
 --                so you can see when to swap them back in); shown only while you have one
