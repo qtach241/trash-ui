@@ -2,8 +2,8 @@ local _, ns = ...
 
 -- Cooldown rows: a replacement for Blizzard's cooldown manager (its Essential and Utility
 -- viewers), configured per class in Config/Cooldowns.lua. Two rows, core and extended, hang
--- flush below the rage bar: each icon's 1 px border shares one line with its neighbours, with
--- the rage bar and with the other row.
+-- flush below the resource bars (ns.layoutAnchor): each icon's 1 px border shares one line
+-- with its neighbours, with the bottom resource bar and with the other row.
 --
 -- Each icon follows the cooldown manager (CooldownViewerCooldownItemMixin in
 -- Blizzard_CooldownViewer/CooldownViewer.lua, forever branch):
@@ -26,7 +26,7 @@ local _, ns = ...
 --                cooldowns no longer than the GCD aren't counted as the actual cooldown.
 --                Carried non-equipment (potions) shows its count.
 --
--- ns.cooldownRowsDepth: how far below the rage bar's bottom edge the rows' lowest border line
+-- ns.cooldownRowsDepth: how far below the resource bars' bottom edge the rows' lowest border line
 -- ends (0 with no rows shown). The cast bar hangs below it (ns.LayoutCastBar, called after
 -- every layout here).
 --
@@ -50,7 +50,7 @@ local ROWS = {
     { key = "core",     size = layout.coreSize or 40,     font = "GameFontHighlightHugeOutline" },
     { key = "extended", size = layout.extendedSize or 34, font = "GameFontHighlightOutline" },
 }
-local FALLBACK_TOP = -212                  -- the rage bar's bottom edge, without a rage bar
+local FALLBACK_TOP = -212                  -- the resource bars' bottom edge, without the layout anchor
 local BORDER_COLOR = { 0, 0, 0, 1 }
 local SWIPE_COLOR = { 0, 0, 0, 0.7 }       -- ITEM_COOLDOWN_COLOR
 local USABLE_COLOR = { 1, 1, 1 }           -- ITEM_USABLE_COLOR
@@ -433,7 +433,7 @@ end
 -- Layout ----------------------------------------------------------------------------------
 
 local function Layout()
-    local base = ns.rageBar
+    local base = ns.layoutAnchor
     local px = ns.PixelSize(base or UIParent)
     local function Snap(value)
         return math.floor(value / px + 0.5) * px
@@ -469,7 +469,7 @@ local function Layout()
         end
     end
     -- y is now where the next row's top border would start: the last row's bottom border ends
-    -- just above it, so -y is the rows' depth below the rage bar (or px with no rows).
+    -- just above it, so -y is the rows' depth below the resource bars (or px with no rows).
     ns.cooldownRowsDepth = y < -px and -y or 0
     if ns.LayoutCastBar then
         ns.LayoutCastBar()

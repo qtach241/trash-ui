@@ -4,9 +4,9 @@ local _, ns = ...
 -- Cooldown rows configuration: the one place to choose the tracked cooldowns.
 -- =============================================================================
 --
--- Two rows hang flush below the rage bar, sharing 1 px border lines with it and
+-- Two rows hang flush below the resource bars, sharing 1 px border lines with them and
 -- with each other, like the aura rows above the swing bar:
---   core      the first row, right under the rage bar (bigger icons)
+--   core      the first row, right under the resource bars (bigger icons)
 --   extended  the second row, under core
 -- Each row is centered and only shows spells you know, in the order listed here,
 -- closing up around unlearned ones (e.g. the talents of another spec).

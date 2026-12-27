@@ -60,7 +60,7 @@ local _, ns = ...
 local SLOTS = 7
 local SIZE = 56                           -- history icon size
 -- Physical px between history icons. Each icon has a 1 px border outside it, so at 1
--- neighbouring borders overlap into one shared line (like the swing bar on the rage bar); at 2
+-- neighbouring borders overlap into one shared line (like the swing bar on the resource bars); at 2
 -- they touch (a 2 px line); above that the background shows between them.
 local SPACING = 1
 local ATTEMPT_SIZE = 48                   -- the attempt slot's size, frame ring included

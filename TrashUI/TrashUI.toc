@@ -10,7 +10,8 @@ Libs\LibRangeCheck-3.0\LibRangeCheck-3.0.lua
 
 Core.lua
 MeleeIndicator.lua
-RageBar.lua
+Config\Bars.lua
+ResourceBars.lua
 SwingBar.lua
 CrescentShape.lua
 Crescents.lua

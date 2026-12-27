@@ -1,9 +1,11 @@
 local _, ns = ...
 
--- Swing timer, a thin bar just above the rage bar (so warrior only, like the rage bar).
+-- Swing timer, a thin bar just above the resource bars (ns.layoutAnchor), for the classes
+-- whose Config\Bars.lua block has a swing entry.
 --
 -- Main hand: the bar fills left to right until the next main-hand swing, coloured by what is
--- queued on that swing: yellow for Heroic Strike, green for Cleave, grey for nothing.
+-- queued on that swing (the class's swing.queued spells, e.g. Heroic Strike yellow and Cleave
+-- green for warriors), grey for nothing.
 --
 -- Off hand: when dual wielding, a white tick marks where on the main-hand timeline the next
 -- off-hand swing lands, so the off hand swings as the fill reaches the tick. The tick is
@@ -18,22 +20,24 @@ local _, ns = ...
 --
 -- Always visible, like the default UI's swing bar.
 
-local rageBar = ns.rageBar
-if not rageBar then
+local config = ns.BarConfig
+local _, playerClass = UnitClass("player")
+local classConfig = config and config.classes and config.classes[playerClass]
+local swingConfig = classConfig and classConfig.swing
+local anchor = ns.layoutAnchor
+if not (swingConfig and anchor) then
     return
 end
 
 local HEIGHT = 10
-local TEXTURE = "Interface\\Buttons\\WHITE8X8"
-local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.5 }
-local BORDER_COLOR = { 0.0, 0.0, 0.0, 1.0 }
 local IDLE_COLOR = { 0.55, 0.55, 0.55 }
--- Spells that replace the next swing, by name (enUS; names cover every rank). Only one can
--- be queued at a time.
-local QUEUED_COLORS = {
-    { spell = "Heroic Strike", color = { 0.80, 0.68, 0.10 } }, -- yellow
-    { spell = "Cleave",        color = { 0.20, 0.65, 0.20 } }, -- green
-}
+-- Spells that replace the next swing, by name (enUS; names cover every rank), sorted by name.
+-- Only one can be queued at a time.
+local QUEUED_COLORS = {}
+for spell, color in pairs(swingConfig.queued or {}) do
+    QUEUED_COLORS[#QUEUED_COLORS + 1] = { spell = spell, color = color }
+end
+table.sort(QUEUED_COLORS, function(a, b) return a.spell < b.spell end)
 local TICK_COLOR = { 1.0, 1.0, 1.0, 1.0 }
 local TICK_WIDTH = 2
 local TICK_OVERHANG = 2                   -- the tick sticks out this far above and below
@@ -50,35 +54,18 @@ local SwingBar = ns:RegisterModule("swing", {})
 
 -- Frame -----------------------------------------------------------------------
 
-local bar = CreateFrame("StatusBar", "TrashUISwingBar", UIParent)
+-- The tick draws on the overlay, above the fill.
+local bar, overlay, LayoutBorder = ns.CreateBar("TrashUISwingBar", UIParent, HEIGHT, IDLE_COLOR)
 ns.swingBar = bar
-bar:SetHeight(HEIGHT)
-ns.SetLayer(bar)
-bar:SetStatusBarTexture(TEXTURE)
-bar:SetStatusBarColor(IDLE_COLOR[1], IDLE_COLOR[2], IDLE_COLOR[3])
-bar:SetMinMaxValues(0, 1)
-bar:SetValue(0)
 
-local background = bar:CreateTexture(nil, "BACKGROUND")
-background:SetAllPoints()
-background:SetColorTexture(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_COLOR[3], BACKGROUND_COLOR[4])
-
--- Border and tick on a child frame so they draw above the fill.
-local overlay = CreateFrame("Frame", nil, bar)
-overlay:SetAllPoints()
-overlay:SetFrameLevel(bar:GetFrameLevel() + 1)
-
-local LayoutBorder = ns.AddPixelBorder(bar, overlay,
-    BORDER_COLOR[1], BORDER_COLOR[2], BORDER_COLOR[3], BORDER_COLOR[4])
-
--- Sits one physical pixel above the rage bar: both bars' borders are drawn outside them, so
--- this puts the swing bar's bottom border exactly on the rage bar's top border and the two
--- read as one block divided by a single 1px line.
+-- Sits one physical pixel above the anchor (the top resource bar): both bars' borders are drawn
+-- outside them, so this puts the swing bar's bottom border exactly on the resource bar's top
+-- border and the two read as one block divided by a single 1px line.
 local function Layout()
     local px = ns.PixelSize(bar)
     bar:ClearAllPoints()
-    bar:SetPoint("BOTTOMLEFT", rageBar, "TOPLEFT", 0, px)
-    bar:SetPoint("BOTTOMRIGHT", rageBar, "TOPRIGHT", 0, px)
+    bar:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, px)
+    bar:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, px)
     LayoutBorder()
 end
 Layout()
@@ -165,7 +152,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         else
             return -- ranged: not shown
         end
-        UpdateColor() -- a queued Heroic Strike / Cleave is used up by the main-hand swing
+        UpdateColor() -- a queued spell (Heroic Strike, Cleave) is used up by the main-hand swing
     elseif event == "CURRENT_SPELL_CAST_CHANGED" then
         UpdateColor()
     elseif event == "PLAYER_ENTER_COMBAT" then

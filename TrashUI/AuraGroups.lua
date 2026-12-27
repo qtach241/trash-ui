@@ -13,7 +13,7 @@ local _, ns = ...
 -- the container shows at most that many copies of the aura) so it can carry its own
 -- glow / flash decorations. All groups in a row share one container, whose built-in flow
 -- layout places the visible icons left to right in config order and resizes the container to
--- fit. The rows stack upward from the swing bar (the rage bar without it), the first row
+-- fit. The rows stack upward from the swing bar (the resource bars without it), the first row
 -- nearest it. Each row sits in a holder frame one icon tall, offset in physical pixels so
 -- neighbouring rows' borders (and the bottom row's and the swing bar's) share one line; the
 -- container hangs by its TOP from its holder, so a row grows outward from the center and an
@@ -481,7 +481,7 @@ local function Build()
         return
     end
 
-    local anchor = ns.swingBar or ns.rageBar
+    local anchor = ns.swingBar or ns.layoutAnchor
     local gap = config.layout.offsetY
     for rowIndex, row in ipairs(rows) do
         local ok, result, holder = pcall(CreateRow, row)

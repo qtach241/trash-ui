@@ -76,6 +76,37 @@ function ns.AddPixelBorder(frame, holder, r, g, b, a)
     end
 end
 
+-- The bar style the resource and swing bars share: a flat StatusBar on a semi-transparent black
+-- background, with a 1 physical pixel black border just outside it. Returns the bar, an overlay
+-- child that draws above the fill (for ticks and text), and the border's layout function (call
+-- it on login and whenever the UI scale or display size changes). The caller positions it.
+local BAR_TEXTURE = "Interface\\Buttons\\WHITE8X8"
+local BAR_BACKGROUND = { 0.0, 0.0, 0.0, 0.5 }
+local BAR_BORDER = { 0.0, 0.0, 0.0, 1.0 }
+
+function ns.CreateBar(name, parent, height, color)
+    local bar = CreateFrame("StatusBar", name, parent or UIParent)
+    bar:SetHeight(height)
+    ns.SetLayer(bar)
+    bar:SetStatusBarTexture(BAR_TEXTURE)
+    bar:SetStatusBarColor(color[1], color[2], color[3])
+    bar:SetOrientation("HORIZONTAL")
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+
+    local background = bar:CreateTexture(nil, "BACKGROUND")
+    background:SetAllPoints()
+    background:SetColorTexture(BAR_BACKGROUND[1], BAR_BACKGROUND[2], BAR_BACKGROUND[3], BAR_BACKGROUND[4])
+
+    local overlay = CreateFrame("Frame", nil, bar)
+    overlay:SetAllPoints()
+    overlay:SetFrameLevel(bar:GetFrameLevel() + 1)
+
+    local layoutBorder = ns.AddPixelBorder(bar, overlay,
+        BAR_BORDER[1], BAR_BORDER[2], BAR_BORDER[3], BAR_BORDER[4])
+    return bar, overlay, layoutBorder
+end
+
 -- Slash commands: /tui <module> [args]
 SLASH_TRASHUI1 = "/tui"
 SlashCmdList.TRASHUI = function(msg)
@@ -93,8 +124,8 @@ SlashCmdList.TRASHUI = function(msg)
     ns:Print("  /tui melee debug    - print range check results for current target")
     ns:Print("  /tui crescents preview - toggle both crescents with sample values")
     ns:Print("  /tui threat debug   - print raw threat values for current target")
-    ns:Print("  /tui rage debug     - print current / max rage (warrior only)")
-    ns:Print("  /tui swing debug    - print the last swing timer events (warrior only)")
+    ns:Print("  /tui resources debug - print current / max of each resource bar")
+    ns:Print("  /tui swing debug    - print the last swing timer events")
     ns:Print("  /tui alerts test    - run one cooldown alert cycle")
     ns:Print("  /tui alerts debug   - print the cooldown alerts' state")
     ns:Print("  /tui castsounds test  - say every cast sound once")
