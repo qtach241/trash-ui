@@ -75,8 +75,10 @@ local SOUND_CHANNEL = "SFX"
 local UPDATE_INTERVAL = 0.05
 
 local WARN_TIME = 3                       -- s before ready that the warning starts
-local PULSE_ALPHA = 0.35                  -- the warning pulse fades the icon down to this
-local PULSE_TIME = 0.5                    -- s per fade (out, then in)
+-- The warning pulse fades the icon between these opacities: 25% transparent to 75% and back.
+local PULSE_FROM = 0.75
+local PULSE_TO = 0.25
+local PULSE_TIME = 0.25                   -- s per fade (out, then in): a pulse every 0.5 s
 local FADE_DELAY = 1.5                    -- s a non-lingering alert stays after dropping in
 local FADE_TIME = 0.4                     -- s it takes to fade out
 local TTS_LEAD = 3                        -- s before ready the spoken fallback line starts
@@ -389,14 +391,14 @@ local function CreateAlert(entry, index)
             :format(name, tostring(options.glow)))
     end
 
-    -- Warning pulse: the icon fades down and back up, over and over.
+    -- Warning pulse: the icon fades out and back in, over and over.
     local pulse = icon:CreateAnimationGroup()
     pulse:SetLooping("BOUNCE")
-    local fadeDown = pulse:CreateAnimation("Alpha")
-    fadeDown:SetFromAlpha(1)
-    fadeDown:SetToAlpha(PULSE_ALPHA)
-    fadeDown:SetDuration(PULSE_TIME)
-    fadeDown:SetSmoothing("IN_OUT")
+    local pulseFade = pulse:CreateAnimation("Alpha")
+    pulseFade:SetFromAlpha(PULSE_FROM)
+    pulseFade:SetToAlpha(PULSE_TO)
+    pulseFade:SetDuration(PULSE_TIME)
+    pulseFade:SetSmoothing("IN_OUT")
     alert.pulse = pulse
 
     -- Entrance. Within a group finished animations hold their end state and offsets add up,
