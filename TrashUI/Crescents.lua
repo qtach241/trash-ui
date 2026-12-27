@@ -42,9 +42,7 @@ local Interp = Enum.StatusBarInterpolation
 local SMOOTH = Interp and Interp.ExponentialEaseOut
 local IMMEDIATE = Interp and Interp.Immediate
 
-local function IsSecret(v)
-    return issecretvalue ~= nil and issecretvalue(v)
-end
+local IsSecret = ns.IsSecret
 
 local function Unsnap(texture)
     if texture.SetSnapToPixelGrid then
@@ -350,7 +348,9 @@ end)
 
 -- Slash ------------------------------------------------------------------------------
 
-local Crescents = ns:RegisterModule("crescents", {})
+local Crescents = ns:RegisterModule("crescents", {}, {
+    { "preview", "toggle both crescents with sample values" },
+})
 
 function Crescents:OnSlashCommand(args)
     if args and args:lower() == "preview" then
@@ -362,7 +362,9 @@ function Crescents:OnSlashCommand(args)
     end
 end
 
-local Threat = ns:RegisterModule("threat", {})
+local Threat = ns:RegisterModule("threat", {}, {
+    { "debug", "print raw threat values for current target" },
+})
 
 local function PrintThreatDebug()
     if not UnitExists("target") then

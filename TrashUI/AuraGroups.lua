@@ -22,10 +22,11 @@ local _, ns = ...
 -- Source: Gethe/wow-ui-source, forever branch, Interface/AddOns/Blizzard_AuraContainer.
 
 local config = ns.AuraConfig
-local _, playerClass = UnitClass("player")
-local rows = config and config.classes and config.classes[playerClass]
+local rows = ns.ClassConfig("auras")
 
-local AuraGroups = ns:RegisterModule("auras", {})
+local AuraGroups = ns:RegisterModule("auras", {}, {
+    { "scan", "print spell IDs of current auras (out of combat)" },
+})
 
 local PROC_GLOW_ATLASES = {
     proc = "UI-HUD-ActionBar-Proc-Loop-Flipbook",
@@ -534,7 +535,8 @@ end)
 
 -- Slash: /tui auras scan -------------------------------------------------------
 
--- Prints current auras with their spell IDs so they can be copied into Config/Auras.lua.
+-- Prints current auras with their spell IDs so they can be copied into a class's auras section
+-- (Config/Classes).
 -- Only works out of combat: aura data is restricted in combat.
 local function Scan()
     if InCombatLockdown() then

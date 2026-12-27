@@ -1,9 +1,10 @@
 local _, ns = ...
 
 -- =============================================================================
--- Cooldown alerts configuration: the one place to choose the alerted cooldowns.
+-- Cooldown alerts configuration: the alerts' layout and format.
 -- =============================================================================
 --
+-- Each class's `alerts` section (Config\Classes\<Class>.lua) lists its alerts.
 -- Each alert follows a spell's cooldown, in or out of combat:
 --   1. hidden while the cooldown has more than 3 seconds left
 --   2. 3 seconds before it ends: the icon appears greyed out, pulsing, with the
@@ -50,12 +51,5 @@ ns.CdAlertConfig = {
         -- From the melee range indicator's top to the icons' bottom: 129 units, 155
         -- physical px at 1.2 px per unit.
         gap = 129,
-    },
-
-    classes = {
-        WARRIOR = {
-            -- Improved Slam on _forever_: 1 s cast, doesn't reset the swing, 10 s cooldown.
-            { name = "Slam", announce = true, cooldown = 10 },
-        },
     },
 }

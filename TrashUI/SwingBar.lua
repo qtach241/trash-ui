@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Swing timer, a thin bar just above the resource bars (ns.layoutAnchor), for the classes
--- whose Config\Bars.lua block has a swing entry.
+-- with a swing section (Config\Classes; the format is in Config\Bars.lua).
 --
 -- Main hand: the bar fills left to right until the next main-hand swing, coloured by what is
 -- queued on that swing (the class's swing.queued spells, e.g. Heroic Strike yellow and Cleave
@@ -20,10 +20,7 @@ local _, ns = ...
 --
 -- Always visible, like the default UI's swing bar.
 
-local config = ns.BarConfig
-local _, playerClass = UnitClass("player")
-local classConfig = config and config.classes and config.classes[playerClass]
-local swingConfig = classConfig and classConfig.swing
+local swingConfig = ns.ClassConfig("swing")
 local anchor = ns.layoutAnchor
 if not (swingConfig and anchor) then
     return
@@ -46,11 +43,11 @@ local LINGER = 0.5                        -- seconds an overdue off-hand swing k
 local SwingType = Enum.PlayerSwingType or { MainHand = 0, OffHand = 1, Ranged = 2 }
 local IsCurrentSpell = (C_Spell and C_Spell.IsCurrentSpell) or IsCurrentSpell
 
-local function IsSecret(v)
-    return issecretvalue ~= nil and issecretvalue(v)
-end
+local IsSecret = ns.IsSecret
 
-local SwingBar = ns:RegisterModule("swing", {})
+local SwingBar = ns:RegisterModule("swing", {}, {
+    { "debug", "print the last swing timer events" },
+})
 
 -- Frame -----------------------------------------------------------------------
 

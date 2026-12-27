@@ -1,10 +1,11 @@
 local _, ns = ...
 
 -- =============================================================================
--- Aura group configuration: the one place to add or remove tracked auras.
+-- Aura group configuration: the aura rows' layout and format.
 -- =============================================================================
 --
--- Each class has a list of ROWS. A row watches one SOURCE (unit + aura filter)
+-- Each class's `auras` section (Config\Classes\<Class>.lua) is a list of ROWS.
+-- A row watches one SOURCE (unit + aura filter)
 -- and shows a centered, auto-growing row of icons. The rows stack upward from the
 -- swing bar: the first row sits on it, the next on that one, and so on.
 -- Icons appear in the order listed here.
@@ -54,40 +55,5 @@ ns.AuraConfig = {
         spacing = 1,      -- physical px between icons (1: neighbouring borders share one line)
         rowSpacing = 1,   -- physical px between rows (1: their borders share one line)
         offsetY = 1,      -- physical px between the swing bar and the first row (1: shared line)
-    },
-
-    classes = {
-        WARRIOR = {
-            {
-                unit = "player",
-                filter = "HELPFUL",
-                auras = {
-                    { name = "Shield Wall",    spellIds = { 871 }, glow = "autocast" },
-                    { name = "Last Stand",     spellIds = { 12976 }, glow = "autocast" },
-                    { name = "Invulnerability", spellIds = { 3169 } }, -- Limited Invulnerability Potion
-                    { name = "Recklessness",   spellIds = { 1719 }, glow = "autocast" },
-                    { name = "Elune's Light",  spellIds = { 1259799 }, glow = "autocast" },
-                    { name = "Bloodthrill",    spellIds = { 1289681 }, glow = "proc" },
-                    { name = "Sweeping Strikes", spellIds = { 12292 } },
-                    { name = "Flurry",         spellIds = { 12966 } },
-                    { name = "Enrage",         spellIds = { 12880 } },
-                    { name = "Holy Strength",  spellIds = { 20007 }, maxCount = 2 }, -- Crusader, one per weapon
-                    { name = "Destiny",        spellIds = { 17152 } },
-                },
-            },
-            {
-                unit = "target",
-                filter = "HARMFUL|PLAYER",
-                auras = {
-                    { name = "Rend",           spellIds = { 772, 6546, 6547, 6548, 11572, 11573, 11574 } },
-                    -- Shared debuff, so anyone's copy counts; the autocast glow shows at 5 stacks.
-                    { name = "Sunder Armor",   spellIds = { 11597, 11596, 8380, 7405, 7386 },
-                      filter = "HARMFUL", fullStacks = 5, glow = "autocast" },
-                },
-            },
-        },
-
-        -- Other classes: add a block keyed by class token, e.g.
-        -- ROGUE = { { unit = "player", filter = "HELPFUL", auras = { ... } } },
     },
 }

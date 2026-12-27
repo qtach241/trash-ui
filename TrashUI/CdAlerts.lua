@@ -1,6 +1,7 @@
 local _, ns = ...
 
--- Cooldown alerts (configured in Config/CdAlerts.lua): big icons in one centered row above
+-- Cooldown alerts (each class's alerts section in Config/Classes; the format and layout are
+-- in Config/CdAlerts.lua): big icons in one centered row above
 -- the melee range indicator, following spells' cooldowns in and out of combat. Each alert:
 --   hidden   while its spell's cooldown has more than WARN_TIME s left
 --   warning  the last WARN_TIME s: greyed out, pulsing, with the seconds left on it
@@ -51,12 +52,15 @@ local _, ns = ...
 --     in the generated documentation; BugSack and ThreatClassic2 use it on _forever_)
 --   ns.Voice (Voice.lua)  the announcement clips and their spoken fallback
 
-local CdAlerts = ns:RegisterModule("alerts", {})
+local CdAlerts = ns:RegisterModule("alerts", {}, {
+    { "test", "run one cooldown alert cycle" },
+    { "debug", "print the cooldown alerts' state" },
+})
 
 local config = ns.CdAlertConfig or {}
 local layout = config.layout or {}
-local _, playerClass = UnitClass("player")
-local entries = config.classes and config.classes[playerClass] or {}
+local playerClass = ns.playerClass
+local entries = ns.ClassConfig("alerts") or {}
 
 if #entries == 0 then
     function CdAlerts:OnSlashCommand()
@@ -108,23 +112,7 @@ local PlayFile = PlaySoundFile
 local Voice = ns.Voice
 local GetBaseCooldown = GetSpellBaseCooldown
 
-local function Returns(ok, ...)
-    if ok then
-        return ...
-    end
-end
-
--- Calls func, returning all its results, or nothing if it is missing or errors.
-local function Call(func, ...)
-    if not func then
-        return nil
-    end
-    return Returns(pcall(func, ...))
-end
-
-local function IsSecret(v)
-    return issecretvalue ~= nil and issecretvalue(v)
-end
+local Call, IsSecret = ns.Call, ns.IsSecret
 
 local alerts = {}                         -- in config order
 
@@ -304,40 +292,7 @@ end
 
 -- Alert widget ---------------------------------------------------------------------
 
-local function EntryName(entry)
-    if type(entry) ~= "table" then
-        return tostring(entry)
-    end
-    return entry.name or tostring((entry.spellIds or {})[1])
-end
-
-local function IsKnown(spellID)
-    local book = C_SpellBook
-    if not book then
-        return true
-    end
-    return Call(book.IsSpellKnown, spellID) == true
-        or Call(book.IsSpellKnownOrInSpellBook, spellID) == true
-end
-
--- The known spell ID for an entry, or nil: the first known of spellIds, else its name's.
-local function ResolveSpell(entry)
-    if type(entry) == "table" and entry.spellIds then
-        for _, id in ipairs(entry.spellIds) do
-            if IsKnown(id) then
-                return id
-            end
-        end
-        if not entry.name then
-            return nil
-        end
-    end
-    local info = Call(C_Spell and C_Spell.GetSpellInfo, EntryName(entry))
-    local id = info and info.spellID
-    if id and IsKnown(id) then
-        return id
-    end
-end
+local EntryName, ResolveSpell = ns.SpellEntryName, ns.ResolveSpell
 
 local function CreateAlert(entry, index)
     local options = type(entry) == "table" and entry or {}

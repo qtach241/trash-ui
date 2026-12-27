@@ -3,7 +3,8 @@ local _, ns = ...
 -- Resource bars and the layout anchor.
 --
 -- ns.layoutAnchor is an invisible frame every class gets, where the rage bar always was
--- (BAR_WIDTH wide, its top fixed at ANCHOR_TOP). The class's resource bars (Config\Bars.lua)
+-- (BAR_WIDTH wide, its top fixed at ANCHOR_TOP). The class's resource bars (Config\Bars.lua
+-- describes them; each class sets its own in Config\Classes)
 -- fill it top to bottom, sharing 1 px border lines like the swing bar and the rage bar always
 -- did; with no bars it keeps one EMPTY_HEIGHT slot. The rest of the UI hangs off it: the swing
 -- bar and aura rows above its top, the cooldown rows and cast bar below its bottom. So a class
@@ -16,13 +17,11 @@ local _, ns = ...
 -- go to the StatusBar and the font string, which accept them), UNIT_POWER_FREQUENT and
 -- UNIT_MAXPOWER (unit, powerType token).
 
-local BAR_WIDTH = 500
+local layout = ns.BarConfig and ns.BarConfig.layout or {}
+local BAR_WIDTH = layout.width or 500
+local ANCHOR_TOP = layout.top or -182      -- the rage bar's old top edge (centered 197 below, 30 tall)
 local DEFAULT_HEIGHT = 30
 local EMPTY_HEIGHT = 30
--- The anchor's top edge, below the screen center: the rage bar's old place (centered 197 below,
--- 30 tall), low enough that the swing bar and the two aura rows above it end about 90 px below
--- center, with the cast history hanging below.
-local ANCHOR_TOP = -182
 local TEXT_PADDING = 4
 local TEXT_SIZE = 14 -- GameFontHighlight default is 12
 local TICK_COLOR = { 1.0, 1.0, 1.0, 0.8 }
@@ -36,16 +35,15 @@ local POWERS = {
     mana   = { type = Enum.PowerType.Mana,   token = "MANA",   color = { 0.10, 0.35, 0.85 } },
 }
 
-local config = ns.BarConfig
-local _, playerClass = UnitClass("player")
-local classConfig = config and config.classes and config.classes[playerClass] or {}
+local playerClass = ns.playerClass
+local classConfig = ns.ClassConfig() or {}
 local resources = classConfig.resources or {}
 
-local ResourceBars = ns:RegisterModule("resources", {})
+local ResourceBars = ns:RegisterModule("resources", {}, {
+    { "debug", "print current / max of each resource bar" },
+})
 
-local function IsSecret(v)
-    return issecretvalue ~= nil and issecretvalue(v)
-end
+local IsSecret = ns.IsSecret
 
 -- Anchor ----------------------------------------------------------------------
 

@@ -100,9 +100,7 @@ local PREVIEW_ICONS = { 132155, 132355, 132340, 132223, 132369 } -- Rend, MS, Sl
 local GetSpellTexture = C_Spell and C_Spell.GetSpellTexture
 local CreateDuration = C_DurationUtil and C_DurationUtil.CreateDuration
 
-local function IsSecret(v)
-    return issecretvalue ~= nil and issecretvalue(v)
-end
+local IsSecret = ns.IsSecret
 
 -- The documentation calls GetElapsedPercent "a percentage value" without saying whether it
 -- runs 0..1 or 0..100. Measure it once on a duration of our own (never secret) at 50%.
@@ -609,7 +607,10 @@ end)
 
 -- Slash -------------------------------------------------------------------------------
 
-local CastHistory = ns:RegisterModule("casts", {})
+local CastHistory = ns:RegisterModule("casts", {}, {
+    { "preview", "toggle sample entries in the cast history" },
+    { "debug", "print the last cast events" },
+})
 
 local function PreviewGcd()
     if CreateDuration then

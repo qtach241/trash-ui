@@ -3,14 +3,100 @@ local addonName, ns = ...
 -- Shared namespace for all TrashUI modules.
 ns.name = addonName
 ns.modules = {}
+local helpLines = {}                      -- /tui help, in registration (TOC) order
 
 function ns:Print(...)
     print("|cff00ccffTrashUI|r:", ...)
 end
 
-function ns:RegisterModule(name, module)
+-- Registers a module for /tui <name> [args] (its OnSlashCommand). help lists its commands for
+-- the /tui help: { { "debug", "print the module's state" }, ... }. A module that isn't loaded
+-- for the player's class registers nothing, so its commands stay out of the help.
+function ns:RegisterModule(name, module, help)
     self.modules[name] = module
+    for _, line in ipairs(help or {}) do
+        helpLines[#helpLines + 1] = ("  /tui %s %s - %s"):format(name, line[1], line[2])
+    end
     return module
+end
+
+-- Helpers -----------------------------------------------------------------------------
+
+local function Returns(ok, ...)
+    if ok then
+        return ...
+    end
+end
+
+-- Calls func, returning all its results, or nothing if it is missing or errors.
+function ns.Call(func, ...)
+    if not func then
+        return nil
+    end
+    return Returns(pcall(func, ...))
+end
+
+-- True for a secret value (one addons may pass to widgets but not compare or do arithmetic on).
+function ns.IsSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v)
+end
+
+-- Class configuration -------------------------------------------------------------------
+
+-- Each Config\Classes\<Class>.lua file adds its class's block, keyed by class token
+-- (ns.Classes.WARRIOR = { ... }); the modules read the player's.
+local _, playerClass = UnitClass("player")
+ns.playerClass = playerClass
+ns.Classes = {}
+
+-- The player's class block, or one of its sections (e.g. "auras"); nil when not configured.
+function ns.ClassConfig(section)
+    local class = ns.Classes[playerClass]
+    if section == nil then
+        return class
+    end
+    return class and class[section]
+end
+
+-- Spells --------------------------------------------------------------------------------
+
+-- A spell entry in the class config is a spell name (enUS, so any rank), or a table with a
+-- name and / or spellIds (the first known of them is used).
+
+-- The entry's name, for messages and clip names.
+function ns.SpellEntryName(entry)
+    if type(entry) ~= "table" then
+        return tostring(entry)
+    end
+    return entry.name or tostring((entry.spellIds or {})[1])
+end
+
+function ns.IsSpellKnown(spellID)
+    local book = C_SpellBook
+    if not book then
+        return true
+    end
+    return ns.Call(book.IsSpellKnown, spellID) == true
+        or ns.Call(book.IsSpellKnownOrInSpellBook, spellID) == true
+end
+
+-- The known spell ID for an entry, or nil: the first known of spellIds, else its name's.
+function ns.ResolveSpell(entry)
+    if type(entry) == "table" and entry.spellIds then
+        for _, id in ipairs(entry.spellIds) do
+            if ns.IsSpellKnown(id) then
+                return id
+            end
+        end
+        if not entry.name then
+            return nil
+        end
+    end
+    local info = ns.Call(C_Spell and C_Spell.GetSpellInfo, ns.SpellEntryName(entry))
+    local id = info and info.spellID
+    if id and ns.IsSpellKnown(id) then
+        return id
+    end
 end
 
 -- The layer every top-level TrashUI frame draws in, to match Blizzard's cooldown manager:
@@ -120,20 +206,7 @@ SlashCmdList.TRASHUI = function(msg)
     end
 
     ns:Print("commands:")
-    ns:Print("  /tui melee preview  - toggle indicator preview without a target")
-    ns:Print("  /tui melee debug    - print range check results for current target")
-    ns:Print("  /tui crescents preview - toggle both crescents with sample values")
-    ns:Print("  /tui threat debug   - print raw threat values for current target")
-    ns:Print("  /tui resources debug - print current / max of each resource bar")
-    ns:Print("  /tui swing debug    - print the last swing timer events")
-    ns:Print("  /tui alerts test    - run one cooldown alert cycle")
-    ns:Print("  /tui alerts debug   - print the cooldown alerts' state")
-    ns:Print("  /tui castsounds test  - say every cast sound once")
-    ns:Print("  /tui castsounds debug - print what each cast sound resolved to")
-    ns:Print("  /tui auras scan     - print spell IDs of current auras (out of combat)")
-    ns:Print("  /tui cooldowns debug - print what each cooldown row entry resolved to")
-    ns:Print("  /tui castbar preview - toggle a looping sample cast on the cast bar")
-    ns:Print("  /tui castbar debug  - print the cast bar state and last latency")
-    ns:Print("  /tui casts preview  - toggle sample entries in the cast history")
-    ns:Print("  /tui casts debug    - print the last cast events")
+    for _, line in ipairs(helpLines) do
+        ns:Print(line)
+    end
 end

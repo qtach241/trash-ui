@@ -76,7 +76,7 @@ local PREVIEW_CAST = 2.5                   -- s, the preview's looping fake cast
 local PREVIEW_LATENCY = 0.12
 local HIDE_BLIZZARD_BAR = true
 
-local _, playerClass = UnitClass("player")
+local playerClass = ns.playerClass
 local classColor = (C_ClassColor and C_ClassColor.GetClassColor(playerClass))
     or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[playerClass])
     or { r = 1, g = 0.7, b = 0 }
@@ -459,7 +459,10 @@ end)
 
 -- Slash -------------------------------------------------------------------------------
 
-local CastBar = ns:RegisterModule("castbar", {})
+local CastBar = ns:RegisterModule("castbar", {}, {
+    { "preview", "toggle a looping sample cast on the cast bar" },
+    { "debug", "print the cast bar state and last latency" },
+})
 
 function CastBar:OnSlashCommand(args)
     args = args and args:lower() or ""

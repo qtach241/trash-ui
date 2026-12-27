@@ -1,10 +1,11 @@
 local _, ns = ...
 
 -- =============================================================================
--- Cooldown rows configuration: the one place to choose the tracked cooldowns.
+-- Cooldown rows configuration: the rows' layout and format.
 -- =============================================================================
 --
--- Two rows hang flush below the resource bars, sharing 1 px border lines with them and
+-- Each class's `cooldowns` section (Config\Classes\<Class>.lua) lists two rows,
+-- which hang flush below the resource bars, sharing 1 px border lines with them and
 -- with each other, like the aura rows above the swing bar:
 --   core      the first row, right under the resource bars (bigger icons)
 --   extended  the second row, under core
@@ -35,34 +36,5 @@ ns.CooldownConfig = {
     layout = {
         coreSize = 42,      -- icon size of the core row
         extendedSize = 36,  -- icon size of the extended row
-    },
-
-    classes = {
-        WARRIOR = {
-            core = {
-                "Spearing Strike",
-                "Overpower",
-                "Mortal Strike",
-                "Bloodthirst",
-                "Slam",
-                "Whirlwind",
-                "Sweeping Strikes",
-                "Reckless Swings",
-                "Berserker Rage",
-                "Bloodrage",
-            },
-            extended = {
-                "Elune's Light",
-                "Death Wish",
-                "Recklessness",
-                "Retaliation",
-                "Shield Wall",
-                { item = "Blackhand's Breadth" }, -- trinket
-                { item = "Mighty Rage Potion", itemIds = { 13442 } }, -- potion cooldown
-            },
-        },
-
-        -- Other classes: add a block keyed by class token, e.g.
-        -- ROGUE = { core = { "Sinister Strike", ... }, extended = { "Kick", ... } },
     },
 }

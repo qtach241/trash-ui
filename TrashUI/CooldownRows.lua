@@ -1,7 +1,8 @@
 local _, ns = ...
 
 -- Cooldown rows: a replacement for Blizzard's cooldown manager (its Essential and Utility
--- viewers), configured per class in Config/Cooldowns.lua. Two rows, core and extended, hang
+-- viewers), set per class in each class's cooldowns section (Config/Classes; the format and
+-- layout are in Config/Cooldowns.lua). Two rows, core and extended, hang
 -- flush below the resource bars (ns.layoutAnchor): each icon's 1 px border shares one line
 -- with its neighbours, with the bottom resource bar and with the other row.
 --
@@ -38,8 +39,7 @@ local _, ns = ...
 -- IsSpellOverlayed are not marked secret in the forever API documentation.
 
 local config = ns.CooldownConfig
-local _, playerClass = UnitClass("player")
-local classConfig = config and config.classes and config.classes[playerClass]
+local classConfig = ns.ClassConfig("cooldowns")
 if not classConfig then
     return
 end
@@ -69,19 +69,7 @@ local FIRST_SLOT, LAST_SLOT = 1, 19        -- equipment slots searched for item 
 local GetCooldown = C_Spell and C_Spell.GetSpellCooldown
 local GetCooldownDuration = C_Spell and C_Spell.GetSpellCooldownDuration
 
-local function Returns(ok, ...)
-    if ok then
-        return ...
-    end
-end
-
--- Calls func, returning all its results, or nothing if it is missing or errors.
-local function Call(func, ...)
-    if not func then
-        return nil
-    end
-    return Returns(pcall(func, ...))
-end
+local Call = ns.Call
 
 -- Buttons ---------------------------------------------------------------------------------
 
@@ -164,15 +152,6 @@ end
 
 -- Spell resolution ------------------------------------------------------------------------
 
-local function IsKnown(spellID)
-    local book = C_SpellBook
-    if not book then
-        return true
-    end
-    return Call(book.IsSpellKnown, spellID) == true
-        or Call(book.IsSpellKnownOrInSpellBook, spellID) == true
-end
-
 local function ItemName(itemID)
     local name = Call(C_Item and C_Item.GetItemNameByID, itemID)
     if not name then
@@ -221,23 +200,7 @@ local function ResolveItem(entry)
     end
 end
 
--- The known spell ID for a spell entry, or nil.
-local function ResolveSpell(entry)
-    if type(entry) == "table" and entry.spellIds then
-        for _, id in ipairs(entry.spellIds) do
-            if IsKnown(id) then
-                return id
-            end
-        end
-        return nil
-    end
-    local name = type(entry) == "table" and entry.name or entry
-    local info = Call(C_Spell and C_Spell.GetSpellInfo, name)
-    local id = info and info.spellID
-    if id and IsKnown(id) then
-        return id
-    end
-end
+local ResolveSpell = ns.ResolveSpell     -- the known spell ID for a spell entry, or nil
 
 local function IsItemEntry(entry)
     return type(entry) == "table" and (entry.item ~= nil or entry.itemIds ~= nil)
@@ -588,7 +551,9 @@ end)
 
 -- Slash -----------------------------------------------------------------------------------
 
-local CooldownRows = ns:RegisterModule("cooldowns", {})
+local CooldownRows = ns:RegisterModule("cooldowns", {}, {
+    { "debug", "print what each cooldown row entry resolved to" },
+})
 
 function CooldownRows:OnSlashCommand(args)
     args = args and args:lower() or ""

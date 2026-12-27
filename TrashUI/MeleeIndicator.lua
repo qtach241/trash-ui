@@ -12,7 +12,10 @@ local _, ns = ...
 
 local RangeCheck = LibStub("LibRangeCheck-3.0")
 
-local Melee = ns:RegisterModule("melee", {})
+local Melee = ns:RegisterModule("melee", {}, {
+    { "preview", "toggle indicator preview without a target" },
+    { "debug", "print range check results for current target" },
+})
 
 -- "In melee" means the player's own melee abilities would reach the target, so the primary check
 -- asks the game via C_Spell.IsSpellInRange(spellID, "target") on a known melee ability.

@@ -26,19 +26,7 @@ local GetTtsVoices = C_VoiceChat and C_VoiceChat.GetTtsVoices
 local SpeakText = C_VoiceChat and C_VoiceChat.SpeakText
 local PlayFile = PlaySoundFile
 
-local function Returns(ok, ...)
-    if ok then
-        return ...
-    end
-end
-
--- Calls func, returning all its results, or nothing if it is missing or errors.
-local function Call(func, ...)
-    if not func then
-        return nil
-    end
-    return Returns(pcall(func, ...))
-end
+local Call = ns.Call
 
 -- A spell's clip name ("Death Wish" -> death_wish, "Elune's Light" -> elunes_light).
 function Voice.ClipName(name)

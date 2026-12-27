@@ -1,9 +1,23 @@
 local _, ns = ...
 
--- Cast sounds (configured in Config/CastSounds.lua): when one of the listed spells is cast
--- successfully, a voice says its name (Media/Voice/Cast/<name>.ogg, else text-to-speech), so
--- in a busy fight you know it went out. It plays right away, overlapping whatever else is
--- playing.
+-- Cast sounds: when one of the listed spells is cast successfully (it went off: not failed or
+-- interrupted), a voice says its name, so in a busy fight you know it went out. It plays right
+-- away, over any other sound playing. Keep it to important casts: a confirmation on every
+-- filler gets tiring fast.
+--
+-- Each class's `castSounds` section (Config\Classes\<Class>.lua) lists its spells. Entries are
+-- spell names (enUS), so whichever rank you know is used:
+--   "Death Wish"
+-- or a table with the name and / or specific IDs:
+--   { name = "Death Wish", spellIds = { 12328 } }
+--
+-- The voice is the clip Media\Voice\Cast\<name>.ogg, the name in lower case with spaces as
+-- underscores and other marks left out (e.g. death_wish.ogg), built from
+-- Tools\Source\Voice\Cast by Tools/build_voice.py. Without a clip the text-to-speech voice
+-- says the name instead.
+--
+-- Check what each entry resolved to with `/tui castsounds debug`; hear them all with
+-- `/tui castsounds test`.
 --
 -- UNIT_SPELLCAST_SUCCEEDED fires only for a cast that went off, not one that failed or was
 -- interrupted. Its spell ID is a plain number for the player's own casts (the cast history
@@ -18,11 +32,13 @@ local _, ns = ...
 --   C_Spell.GetSpellName(spellID)  a cast's name, to match by name
 --   ns.Voice (Voice.lua)  the clips and their spoken fallback
 
-local CastSounds = ns:RegisterModule("castsounds", {})
+local CastSounds = ns:RegisterModule("castsounds", {}, {
+    { "test", "say every cast sound once" },
+    { "debug", "print what each cast sound resolved to" },
+})
 
-local config = ns.CastSoundConfig or {}
-local _, playerClass = UnitClass("player")
-local entries = config.classes and config.classes[playerClass] or {}
+local playerClass = ns.playerClass
+local entries = ns.ClassConfig("castSounds") or {}
 
 if #entries == 0 then
     function CastSounds:OnSlashCommand()
@@ -33,58 +49,8 @@ end
 
 local Voice = ns.Voice
 
-local function Returns(ok, ...)
-    if ok then
-        return ...
-    end
-end
-
--- Calls func, returning all its results, or nothing if it is missing or errors.
-local function Call(func, ...)
-    if not func then
-        return nil
-    end
-    return Returns(pcall(func, ...))
-end
-
-local function IsSecret(v)
-    return issecretvalue ~= nil and issecretvalue(v)
-end
-
-local function EntryName(entry)
-    if type(entry) ~= "table" then
-        return tostring(entry)
-    end
-    return entry.name or tostring((entry.spellIds or {})[1])
-end
-
-local function IsKnown(spellID)
-    local book = C_SpellBook
-    if not book then
-        return true
-    end
-    return Call(book.IsSpellKnown, spellID) == true
-        or Call(book.IsSpellKnownOrInSpellBook, spellID) == true
-end
-
--- The known spell ID for an entry, or nil: the first known of spellIds, else its name's.
-local function ResolveSpell(entry)
-    if type(entry) == "table" and entry.spellIds then
-        for _, id in ipairs(entry.spellIds) do
-            if IsKnown(id) then
-                return id
-            end
-        end
-        if not entry.name then
-            return nil
-        end
-    end
-    local info = Call(C_Spell and C_Spell.GetSpellInfo, EntryName(entry))
-    local id = info and info.spellID
-    if id and IsKnown(id) then
-        return id
-    end
-end
+local Call, IsSecret = ns.Call, ns.IsSecret
+local EntryName, ResolveSpell = ns.SpellEntryName, ns.ResolveSpell
 
 local sounds = {}                         -- in config order
 local byID, byName = {}, {}               -- resolved spell ID / lower-case name -> sound
