@@ -7,5 +7,5 @@ ns.VoiceClips = {
     ["Announce/slam"] = { length = 3.553, start = 0.04, finish = 3.39 },
     ["Cast/death_wish"] = { length = 0.993, start = 0.10, finish = 0.93 },
     ["Cast/recklessness"] = { length = 0.914, start = 0.05, finish = 0.72 },
-    ["Cast/sweeping_strikes"] = { length = 1.724, start = 0.05, finish = 1.61 },
+    ["Cast/sweeping_strikes"] = { length = 1.489, start = 0.06, finish = 1.40 },
 }
