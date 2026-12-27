@@ -20,12 +20,13 @@ local _, ns = ...
 -- random-looking criss-cross path in x and y and settles. It plays when Slam comes off
 -- cooldown in combat, and on entering combat with Slam ready.
 --
--- Countdown: in combat, a text-to-speech voice counts down the last seconds of Slam's
--- cooldown ("3", "2", "1"), so you can line up the cast. The time left is secret in combat,
--- so it is timed here instead: Slam's cooldown is a fixed SLAM_COOLDOWN s, and the moment it
--- starts is seen (isActive and not isOnGCD, both NeverSecret, on SPELL_UPDATE_COOLDOWN), so
--- timers of our own speak each number SLAM_COOLDOWN - n s later. The cooldown ending early
--- (a reset) cancels them.
+-- Countdown: in combat, a voice counts down the last seconds of Slam's cooldown ("3", "2",
+-- "1"), so you can line up the cast. Each number is a recorded clip, COUNTDOWN_FILES/<n>.ogg,
+-- played on the sound effects channel; a number without a clip that plays is spoken by
+-- text-to-speech instead. The time left is secret in combat, so it is timed here instead:
+-- Slam's cooldown is a fixed SLAM_COOLDOWN s, and the moment it starts is seen (isActive and
+-- not isOnGCD, both NeverSecret, on SPELL_UPDATE_COOLDOWN), so timers of our own play each
+-- number SLAM_COOLDOWN - n s later. The cooldown ending early (a reset) cancels them.
 --
 -- APIs (forever API documentation):
 --   C_Spell.GetSpellCooldown(spell)  isActive / isOnGCD NeverSecret
@@ -35,7 +36,9 @@ local _, ns = ...
 --   C_Spell.GetSpellTexture(spell)  the icon
 --   AnimationGroup / Scale (SetScaleFrom / SetScaleTo) / Translation (SetOffset)  the entrance
 --   C_VoiceChat.GetTtsVoices()  the installed voices ({ voiceID, name })
---   C_VoiceChat.SpeakText(voiceID, text, rate, volume, overlap)  the countdown
+--   PlaySoundFile(path, channel)  the countdown clips; returns willPlay (a legacy global, not
+--     in the generated documentation; BugSack and ThreatClassic2 use it on _forever_)
+--   C_VoiceChat.SpeakText(voiceID, text, rate, volume, overlap)  the spoken fallback
 -- Improved Slam on _forever_: 1 s cast, doesn't reset the swing, 10 s cooldown.
 
 local _, playerClass = UnitClass("player")
@@ -71,8 +74,10 @@ local JOLT_STEP = 0.04
 local PREVIEW_REPLAY = 5                  -- preview replays the shake every this many s
 local SLAM_COOLDOWN = 10                  -- s, Improved Slam's cooldown on _forever_
 local COUNTDOWN_ENABLED = true
-local COUNTDOWN_FROM = 3                  -- speaks COUNTDOWN_FROM .. 1, one a second, to ready
-local COUNTDOWN_VOICE = "Zira"            -- part of the voice's name; else the first voice
+local COUNTDOWN_FROM = 3                  -- counts COUNTDOWN_FROM .. 1, one a second, to ready
+local COUNTDOWN_FILES = "Interface\\AddOns\\TrashUI\\Media\\Countdown\\" -- <n>.ogg in here
+local COUNTDOWN_CHANNEL = "SFX"
+local COUNTDOWN_VOICE = "Zira"            -- fallback: part of the voice's name; else the first
 local COUNTDOWN_RATE = 2                  -- speech rate, -10 (slow) .. 10 (fast)
 local COUNTDOWN_VOLUME = 100              -- 0 .. 100
 
@@ -80,6 +85,7 @@ local GetCooldown = C_Spell and C_Spell.GetSpellCooldown
 local GetCooldownDuration = C_Spell and C_Spell.GetSpellCooldownDuration
 local GetTtsVoices = C_VoiceChat and C_VoiceChat.GetTtsVoices
 local SpeakText = C_VoiceChat and C_VoiceChat.SpeakText
+local PlayFile = PlaySoundFile
 
 -- Frame ---------------------------------------------------------------------------
 
@@ -199,6 +205,7 @@ local wasReady                            -- last applied state; nil = no entran
 local state = "not checked"               -- for /tui slam debug
 local previewTicker
 local countdownTimers = {}                -- one per number, from the cooldown's start
+local lastCountdown = "none yet"          -- for /tui slam debug: how the last number was played
 
 -- The voice whose name contains COUNTDOWN_VOICE, else the first; nil without voices.
 local function CountdownVoice()
@@ -224,6 +231,19 @@ local function Speak(text)
     end
 end
 
+-- Plays number n's clip, else speaks it.
+local function Count(n)
+    if PlayFile then
+        local ok, willPlay = pcall(PlayFile, COUNTDOWN_FILES .. n .. ".ogg", COUNTDOWN_CHANNEL)
+        if ok and willPlay then
+            lastCountdown = n .. " from its clip"
+            return
+        end
+    end
+    lastCountdown = n .. " spoken (no clip played)"
+    Speak(tostring(n))
+end
+
 local function CancelCountdown()
     for i, timer in ipairs(countdownTimers) do
         timer:Cancel()
@@ -240,7 +260,7 @@ local function StartCountdown()
     for n = math.min(COUNTDOWN_FROM, SLAM_COOLDOWN - 1), 1, -1 do
         countdownTimers[#countdownTimers + 1] = C_Timer.NewTimer(SLAM_COOLDOWN - n, function()
             if inCombat and onCooldown then
-                Speak(tostring(n))
+                Count(n)
             end
         end)
     end
@@ -420,8 +440,8 @@ function SlamIcon:OnSlashCommand(args)
             tostring(known), tostring(inCombat), tostring(frame:IsShown()), state))
         ns:Print(("  cooldown info: isActive %s, isOnGCD %s"):format(
             tostring(info and info.isActive), tostring(info and info.isOnGCD)))
-        ns:Print(("  countdown timers set this cooldown %d, voice %s"):format(#countdownTimers,
-            tostring(CountdownVoice())))
+        ns:Print(("  countdown timers set this cooldown %d, last %s, fallback voice %s"):format(
+            #countdownTimers, lastCountdown, tostring(CountdownVoice())))
     else
         ns:Print("usage: /tui slam preview | debug")
     end
