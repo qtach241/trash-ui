@@ -20,8 +20,12 @@ local _, ns = ...
 -- random-looking criss-cross path in x and y and settles. It plays when Slam comes off
 -- cooldown in combat, and on entering combat with Slam ready.
 --
--- Alarm: a short alarm sound plays once when Slam becomes ready in combat, and on entering
--- combat with Slam ready.
+-- Countdown: in combat, a text-to-speech voice counts down the last seconds of Slam's
+-- cooldown ("3", "2", "1"), so you can line up the cast. The time left is secret in combat,
+-- so it is timed here instead: Slam's cooldown is a fixed SLAM_COOLDOWN s, and the moment it
+-- starts is seen (isActive and not isOnGCD, both NeverSecret, on SPELL_UPDATE_COOLDOWN), so
+-- timers of our own speak each number SLAM_COOLDOWN - n s later. The cooldown ending early
+-- (a reset) cancels them.
 --
 -- APIs (forever API documentation):
 --   C_Spell.GetSpellCooldown(spell)  isActive / isOnGCD NeverSecret
@@ -30,8 +34,8 @@ local _, ns = ...
 --   Cooldown:SetCountdownFont(font)  as the cooldown manager's Essential icons
 --   C_Spell.GetSpellTexture(spell)  the icon
 --   AnimationGroup / Scale (SetScaleFrom / SetScaleTo) / Translation (SetOffset)  the entrance
---   PlaySound(soundKitID, channel)  the alarm (secret arguments refused from addon code; ours
---     is a constant)
+--   C_VoiceChat.GetTtsVoices()  the installed voices ({ voiceID, name })
+--   C_VoiceChat.SpeakText(voiceID, text, rate, volume, overlap)  the countdown
 -- Improved Slam on _forever_: 1 s cast, doesn't reset the swing, 10 s cooldown.
 
 local _, playerClass = UnitClass("player")
@@ -65,12 +69,17 @@ local JOLT_PATH = {
 }
 local JOLT_STEP = 0.04
 local PREVIEW_REPLAY = 5                  -- preview replays the shake every this many s
-local ALARM_ENABLED = true
-local ALARM_SOUND = SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3 or 12889
-local ALARM_CHANNEL = "Master"            -- plays even with sound effects turned down
+local SLAM_COOLDOWN = 10                  -- s, Improved Slam's cooldown on _forever_
+local COUNTDOWN_ENABLED = true
+local COUNTDOWN_FROM = 3                  -- speaks COUNTDOWN_FROM .. 1, one a second, to ready
+local COUNTDOWN_VOICE = "Zira"            -- part of the voice's name; else the first voice
+local COUNTDOWN_RATE = 2                  -- speech rate, -10 (slow) .. 10 (fast)
+local COUNTDOWN_VOLUME = 100              -- 0 .. 100
 
 local GetCooldown = C_Spell and C_Spell.GetSpellCooldown
 local GetCooldownDuration = C_Spell and C_Spell.GetSpellCooldownDuration
+local GetTtsVoices = C_VoiceChat and C_VoiceChat.GetTtsVoices
+local SpeakText = C_VoiceChat and C_VoiceChat.SpeakText
 
 -- Frame ---------------------------------------------------------------------------
 
@@ -189,15 +198,52 @@ local onCooldown = false                  -- Slam on its own cooldown, not just 
 local wasReady                            -- last applied state; nil = no entrance on the next
 local state = "not checked"               -- for /tui slam debug
 local previewTicker
-local alarmPlayed = false                 -- played for this stretch of Slam being ready
+local countdownTimers = {}                -- one per number, from the cooldown's start
 
--- Plays the alarm once each time the state (in combat with Slam known and ready) begins.
-local function UpdateAlarm()
-    local wanted = ALARM_ENABLED and inCombat and known and not onCooldown
-    if wanted and not alarmPlayed then
-        PlaySound(ALARM_SOUND, ALARM_CHANNEL)
+-- The voice whose name contains COUNTDOWN_VOICE, else the first; nil without voices.
+local function CountdownVoice()
+    if not GetTtsVoices then
+        return nil
     end
-    alarmPlayed = wanted
+    local ok, voices = pcall(GetTtsVoices)
+    if not ok or type(voices) ~= "table" or not voices[1] then
+        return nil
+    end
+    for _, voice in ipairs(voices) do
+        if voice.name and voice.name:find(COUNTDOWN_VOICE, 1, true) then
+            return voice.voiceID
+        end
+    end
+    return voices[1].voiceID
+end
+
+local function Speak(text)
+    local voiceID = CountdownVoice()
+    if voiceID and SpeakText then
+        pcall(SpeakText, voiceID, text, COUNTDOWN_RATE, COUNTDOWN_VOLUME, true)
+    end
+end
+
+local function CancelCountdown()
+    for i, timer in ipairs(countdownTimers) do
+        timer:Cancel()
+        countdownTimers[i] = nil
+    end
+end
+
+-- The cooldown has just started: time the countdown from now.
+local function StartCountdown()
+    CancelCountdown()
+    if not COUNTDOWN_ENABLED then
+        return
+    end
+    for n = math.min(COUNTDOWN_FROM, SLAM_COOLDOWN - 1), 1, -1 do
+        countdownTimers[#countdownTimers + 1] = C_Timer.NewTimer(SLAM_COOLDOWN - n, function()
+            if inCombat and onCooldown then
+                Speak(tostring(n))
+            end
+        end)
+    end
 end
 
 local function ReadCooldownInfo()
@@ -218,18 +264,20 @@ local function ApplyState()
         PlayShake()
     end
     wasReady = ready
-    UpdateAlarm()
 end
 
 local function SetReady()
+    CancelCountdown()
     onCooldown = false
     cooldown:Clear()
     ApplyState()
 end
 
 -- On SPELL_UPDATE_COOLDOWN and whenever the icon is (re)shown: work out the state from the
--- cooldown info and (re)apply the sweep.
-local function UpdateCooldown()
+-- cooldown info and (re)apply the sweep. fromEvent: called for SPELL_UPDATE_COOLDOWN, so a
+-- cooldown found starting is starting now (on showing the icon it may have started earlier,
+-- and isn't timed).
+local function UpdateCooldown(fromEvent)
     local info = ReadCooldownInfo()
     if not info then
         state = "ready (no cooldown info)"
@@ -240,6 +288,9 @@ local function UpdateCooldown()
         state = info.isActive and "ready (GCD only)" or "ready"
         SetReady()
         return
+    end
+    if fromEvent and not onCooldown then
+        StartCountdown()
     end
     onCooldown = true
     local ok, duration = false, nil
@@ -310,7 +361,7 @@ events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 events:SetScript("OnEvent", function(_, event)
     if event == "SPELL_UPDATE_COOLDOWN" then
         if frame:IsShown() then
-            UpdateCooldown()
+            UpdateCooldown(true)
         end
         return
     end
@@ -369,6 +420,8 @@ function SlamIcon:OnSlashCommand(args)
             tostring(known), tostring(inCombat), tostring(frame:IsShown()), state))
         ns:Print(("  cooldown info: isActive %s, isOnGCD %s"):format(
             tostring(info and info.isActive), tostring(info and info.isOnGCD)))
+        ns:Print(("  countdown timers set this cooldown %d, voice %s"):format(#countdownTimers,
+            tostring(CountdownVoice())))
     else
         ns:Print("usage: /tui slam preview | debug")
     end
