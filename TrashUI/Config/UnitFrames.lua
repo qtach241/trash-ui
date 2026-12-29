@@ -20,9 +20,8 @@ local _, ns = ...
 --
 -- Clicking a block targets its unit; right-click opens the unit menu.
 --
--- Under the target block, the target's auras in rows like Blizzard's target frame: your own
--- debuffs first and larger, then the other debuffs, then the buffs on a new line. Debuffs have
--- Blizzard's dispel-type border.
+-- Under the target block, the target's auras in rows like Blizzard's target frame: the debuffs,
+-- then the buffs on a new line, all one size. Debuffs have Blizzard's dispel-type border.
 
 ns.UnitFrameConfig = {
     width = 180,        -- the player's and target's blocks
@@ -40,8 +39,7 @@ ns.UnitFrameConfig = {
     },
 
     auras = {
-        size = 20,      -- other debuffs and buffs
-        largeSize = 26, -- your own debuffs
+        size = 20,      -- debuffs and buffs
         spacing = 3,    -- between icons and between rows
         offsetY = 4,    -- px between the target block's border and the first row
         maxDebuffs = 16,

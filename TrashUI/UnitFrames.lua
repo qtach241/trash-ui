@@ -44,10 +44,11 @@ local _, ns = ...
 -- off what would overflow past its right edge.
 --
 -- Target auras use Blizzard's CustomAuraContainerTemplate (Blizzard_AuraContainer, forever
--- branch), as the aura rows do: Blizzard's code picks the auras and fills in the icons. Three
--- aura groups in one flow layout as wide as the block: your debuffs (isFromPlayerOrPlayerPet),
--- other debuffs, then buffs on a new line. Debuffs carry the dispel-type border of Blizzard's
--- TargetFrameDebuffButtonTemplate (UI-Debuff-Overlays, coloured by dispel type).
+-- branch), as the aura rows do: Blizzard's code picks the auras and fills in the icons. Two
+-- aura groups in one flow layout as wide as the block, all one size: debuffs, then buffs on a
+-- new line. (Your debuffs can't be split from others' on this client: Docs\Bugfixes\0016.)
+-- Debuffs carry the dispel-type border of Blizzard's TargetFrameDebuffButtonTemplate
+-- (UI-Debuff-Overlays, coloured by dispel type).
 
 local config = ns.UnitFrameConfig
 local smallConfig = config.small
@@ -162,8 +163,8 @@ local function SetFillAtlas(bar)
     end
 end
 
--- small: the focus and target-of-target sizes, with the health under the name instead of on
--- the middle. classification: show the elite / rare icon. heals: show incoming heals. power:
+-- small: the focus and target-of-target sizes, with the health under the name instead of near
+-- the bottom. classification: show the elite / rare icon. heals: show incoming heals. power:
 -- show the unit's power along the bottom.
 local function CreateBlock(unit, name, small, classification, heals, power)
     local sizes = small and smallConfig or config
@@ -177,6 +178,8 @@ local function CreateBlock(unit, name, small, classification, heals, power)
 
     local bar, overlay, layoutBorder = ns.CreateBar(nil, button, sizes.height, MOB_COLOR)
     bar:SetAllPoints(button)
+    -- The text and border stay above the heal bar (+1) and the power strip (+2).
+    overlay:SetFrameLevel(bar:GetFrameLevel() + 3)
     SetFillAtlas(bar)
     -- Opaque, over the shared bar style's see-through background.
     local background = bar:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -190,7 +193,6 @@ local function CreateBlock(unit, name, small, classification, heals, power)
         clip:SetAllPoints(bar)
         clip:SetClipsChildren(true)
         clip:SetFrameLevel(bar:GetFrameLevel() + 1)
-        overlay:SetFrameLevel(bar:GetFrameLevel() + 3) -- the text and border stay on top
         local fill = bar:GetStatusBarTexture()
         healBar = CreateFrame("StatusBar", nil, clip)
         healBar:SetPoint("TOPLEFT", fill, "TOPRIGHT", 0, 0)
@@ -210,7 +212,6 @@ local function CreateBlock(unit, name, small, classification, heals, power)
         powerBar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
         powerBar:SetHeight(config.powerHeight)
         powerBar:SetFrameLevel(bar:GetFrameLevel() + 2)
-        overlay:SetFrameLevel(bar:GetFrameLevel() + 3)
         SetFillAtlas(powerBar)
         powerBar:SetStatusBarColor(MANA_COLOR[1], MANA_COLOR[2], MANA_COLOR[3])
         powerBar:SetMinMaxValues(0, 1)
@@ -239,7 +240,8 @@ local function CreateBlock(unit, name, small, classification, heals, power)
     nameText:SetJustifyH("RIGHT")
     if small then
         -- Centred in the space under the name.
-        healthText:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING, -(NAME_PADDING_TOP + sizes.nameSize) / 2)
+        healthText:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING,
+            -(NAME_PADDING_TOP + sizes.nameSize) / 2)
     else
         -- Above the target's power strip, at the same height on both blocks.
         healthText:SetPoint("BOTTOMRIGHT", overlay, "BOTTOMRIGHT", -TEXT_PADDING,
@@ -451,7 +453,7 @@ end
 
 local function UpdatePowerColor(block)
     local _, token = UnitPowerType(block.unit)
-    local color = PowerBarColor and PowerBarColor[Plain(token) or ""]
+    local color = PowerBarColor[Plain(token) or ""]
     if color then
         block.powerBar:SetStatusBarColor(color.r, color.g, color.b)
     else
@@ -600,14 +602,14 @@ local function DecorateAura(button, size, debuff)
     end
 end
 
-local function AddGroup(key, filter, size, debuff, maxCount, candidateFilters, layout)
+local function AddGroup(key, filter, maxCount, layout)
+    local debuff = filter == "HARMFUL"
     local initError
     auraContainer:AddAuraGroup(key, filter, {
         maxFrameCount = maxCount,
-        candidateFilters = candidateFilters,
         layout = layout,
         initializeFrame = function(button)
-            local ok, err = pcall(DecorateAura, button, size, debuff)
+            local ok, err = pcall(DecorateAura, button, auraConfig.size, debuff)
             if not ok then
                 initError = err
             end
@@ -627,15 +629,10 @@ local function BuildAuras()
     auraContainer:SetUnit("target")
     auraContainer:SetFlowLayoutMaximumLineSize(config.width)
 
-    -- The flow layout adds elementSpacing after every icon and groupSpacing before the next
-    -- group; groupSpacing 0 keeps the gap between the two debuff groups a single spacing.
-    AddGroup("myDebuffs", "HARMFUL", auraConfig.largeSize, true, auraConfig.maxDebuffs,
-        { isFromPlayerOrPlayerPet = true },
-        { elementSpacing = spacing, lineSpacing = spacing, groupSpacing = 0 })
-    AddGroup("debuffs", "HARMFUL", auraConfig.size, true, auraConfig.maxDebuffs,
-        { isFromPlayerOrPlayerPet = false },
-        { elementSpacing = spacing, lineSpacing = spacing, groupSpacing = 0 })
-    AddGroup("buffs", "HELPFUL", auraConfig.size, false, auraConfig.maxBuffs, nil,
+    AddGroup("debuffs", "HARMFUL", auraConfig.maxDebuffs,
+        { elementSpacing = spacing, lineSpacing = spacing })
+    -- On a new line, one spacing under the debuffs (groupSpacing would add a gap before it).
+    AddGroup("buffs", "HELPFUL", auraConfig.maxBuffs,
         { elementSpacing = spacing, lineSpacing = spacing, groupSpacing = 0,
           forceNewLine = true, groupLineSpacing = spacing })
 
@@ -683,7 +680,8 @@ events:RegisterUnitEvent("UNIT_POWER_FREQUENT", "target")
 events:RegisterUnitEvent("UNIT_MAXPOWER", "target")
 events:RegisterUnitEvent("UNIT_DISPLAYPOWER", "target")
 local focusEvents = CreateFrame("Frame")
-for _, event in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_FACTION", "UNIT_LEVEL" }) do
+for _, event in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_FACTION",
+    "UNIT_LEVEL" }) do
     focusEvents:RegisterUnitEvent(event, "focus")
 end
 
@@ -720,15 +718,11 @@ local function OnEvent(_, event, unit)
             pcall(ns.OutlinePixel, entry[1], entry[2])
         end
         Layout()
-    elseif event == "UNIT_POWER_FREQUENT" or event == "UNIT_MAXPOWER" then
-        if unit == "target" then
-            Try("target power", UpdatePower, target)
-        end
-    elseif event == "UNIT_DISPLAYPOWER" then
-        if unit == "target" then
-            Try("target power colour", UpdatePowerColor, target)
-            Try("target power", UpdatePower, target)
-        end
+    elseif event == "UNIT_POWER_FREQUENT" or event == "UNIT_MAXPOWER" then -- target only
+        Try("target power", UpdatePower, target)
+    elseif event == "UNIT_DISPLAYPOWER" then -- target only
+        Try("target power colour", UpdatePowerColor, target)
+        Try("target power", UpdatePower, target)
     elseif event == "UNIT_HEAL_PREDICTION" then
         local block = byUnit[unit]
         if block then
