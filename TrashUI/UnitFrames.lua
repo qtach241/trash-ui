@@ -12,8 +12,9 @@ local _, ns = ...
 -- through RegisterUnitWatch, which works in combat. The target of target gets no unit events,
 -- so it is polled, as Blizzard's own target-of-target frame is.
 --
--- Text: "level | name" right-aligned along the top and "health | percent" right-aligned on the
--- middle (under the name on the small blocks).
+-- Text: "level | name" right-aligned along the top and "health | percent" right-aligned just
+-- above the target's power strip, at the same height on the player's block (under the name
+-- on the small blocks).
 -- - Names: on this client UnitName returns the first name and the surname; both are shown,
 --   joined as NameUtil.FormatUnitNameForDisplay does (Blizzard_FrameXMLUtil, forever branch).
 -- - The level is coloured as TargetFrameMixin:CheckLevel colours it
@@ -29,6 +30,12 @@ local _, ns = ...
 -- (NamePlateClassificationFrameMixin, Blizzard_NamePlates). The player block shows Blizzard's
 -- combat swords or resting Zzz there and the leader crown beside them (PlayerFrame.lua / .xml,
 -- Blizzard_UnitFrame\Mainline).
+--
+-- Target power: a strip along the bottom of the target block, under a 1px divider, coloured
+-- by its power type (PowerBarColor, as Blizzard's mana bars). UnitPower / UnitPowerMax may be
+-- secret: they only go to the StatusBar and to the text centred on the strip, mana as a
+-- percent (UnitPowerPercent through the percent curve), rage and energy as the number. A unit
+-- with no power shows an empty strip.
 --
 -- Incoming heals (player and target): UnitGetIncomingHeals is secret, so it can't be added to
 -- the health. Instead a second StatusBar as wide as the block starts at the health fill's
@@ -62,6 +69,7 @@ local CLASSIFICATION_SIZE = 20              -- the target's elite / rare icon
 local COMBAT_SIZE = 20                      -- the player's combat swords
 local REST_SIZE = 30                        -- the player's Zzz (Blizzard's size)
 local LEADER_SIZE = 16                      -- the player's leader crown
+local MANA_COLOR = { 0.0, 0.0, 1.0 }        -- PowerBarColor.MANA, for unknown power types
 -- As the nameplates show them (NamePlateClassificationFrameMixin:GetClassificationAtlasElement).
 local CLASSIFICATION_ATLAS = {
     elite = "nameplates-icon-elite-gold",
@@ -155,8 +163,9 @@ local function SetFillAtlas(bar)
 end
 
 -- small: the focus and target-of-target sizes, with the health under the name instead of on
--- the middle. classification: show the elite / rare icon. heals: show incoming heals.
-local function CreateBlock(unit, name, small, classification, heals)
+-- the middle. classification: show the elite / rare icon. heals: show incoming heals. power:
+-- show the unit's power along the bottom.
+local function CreateBlock(unit, name, small, classification, heals, power)
     local sizes = small and smallConfig or config
     local button = CreateFrame("Button", name, UIParent, "SecureUnitButtonTemplate")
     ns.SetLayer(button)
@@ -181,7 +190,7 @@ local function CreateBlock(unit, name, small, classification, heals)
         clip:SetAllPoints(bar)
         clip:SetClipsChildren(true)
         clip:SetFrameLevel(bar:GetFrameLevel() + 1)
-        overlay:SetFrameLevel(bar:GetFrameLevel() + 2) -- the text and border stay on top
+        overlay:SetFrameLevel(bar:GetFrameLevel() + 3) -- the text and border stay on top
         local fill = bar:GetStatusBarTexture()
         healBar = CreateFrame("StatusBar", nil, clip)
         healBar:SetPoint("TOPLEFT", fill, "TOPRIGHT", 0, 0)
@@ -191,6 +200,31 @@ local function CreateBlock(unit, name, small, classification, heals)
         healBar:SetStatusBarColor(HEAL_COLOR[1], HEAL_COLOR[2], HEAL_COLOR[3], HEAL_COLOR[4])
         healBar:SetMinMaxValues(0, 1)
         healBar:SetValue(0)
+    end
+
+    -- Over the bottom of the health bar (and the heals), under the text and border.
+    local powerBar, powerDivider
+    if power then
+        powerBar = CreateFrame("StatusBar", nil, bar)
+        powerBar:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
+        powerBar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
+        powerBar:SetHeight(config.powerHeight)
+        powerBar:SetFrameLevel(bar:GetFrameLevel() + 2)
+        overlay:SetFrameLevel(bar:GetFrameLevel() + 3)
+        SetFillAtlas(powerBar)
+        powerBar:SetStatusBarColor(MANA_COLOR[1], MANA_COLOR[2], MANA_COLOR[3])
+        powerBar:SetMinMaxValues(0, 1)
+        powerBar:SetValue(0)
+        local powerBackground = powerBar:CreateTexture(nil, "BACKGROUND")
+        powerBackground:SetAllPoints()
+        powerBackground:SetColorTexture(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_COLOR[3],
+            BACKGROUND_COLOR[4])
+        -- One physical pixel above the strip (height set in Layout), like the line between the
+        -- swing bar and the rage bar.
+        powerDivider = powerBar:CreateTexture(nil, "OVERLAY")
+        powerDivider:SetColorTexture(0, 0, 0, 1)
+        powerDivider:SetPoint("BOTTOMLEFT", powerBar, "TOPLEFT", 0, 0)
+        powerDivider:SetPoint("BOTTOMRIGHT", powerBar, "TOPRIGHT", 0, 0)
     end
 
     local nameText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
@@ -203,10 +237,26 @@ local function CreateBlock(unit, name, small, classification, heals)
     nameText:SetPoint("TOPLEFT", overlay, "TOPLEFT", TEXT_PADDING, -NAME_PADDING_TOP)
     nameText:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -TEXT_PADDING, -NAME_PADDING_TOP)
     nameText:SetJustifyH("RIGHT")
-    -- On a small block the middle would overlap the name: centred in the space under it instead.
-    local healthY = small and -(NAME_PADDING_TOP + sizes.nameSize) / 2 or 0
-    healthText:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING, healthY)
+    if small then
+        -- Centred in the space under the name.
+        healthText:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING, -(NAME_PADDING_TOP + sizes.nameSize) / 2)
+    else
+        -- Above the target's power strip, at the same height on both blocks.
+        healthText:SetPoint("BOTTOMRIGHT", overlay, "BOTTOMRIGHT", -TEXT_PADDING,
+            NAME_PADDING_TOP + config.powerHeight)
+    end
     healthText:SetJustifyH("RIGHT")
+
+    -- The power centred on the strip: mana as a percent, rage and energy as the number.
+    local powerText
+    if power then
+        powerText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+        local path, _, flags = powerText:GetFont()
+        powerText:SetFont(path, config.powerTextSize, flags)
+        powerText:SetWordWrap(false)
+        powerText:SetPoint("CENTER", powerBar, "CENTER", 0, 0)
+        powerText:SetJustifyH("CENTER")
+    end
 
     local classificationIcon
     if classification then
@@ -225,6 +275,9 @@ local function CreateBlock(unit, name, small, classification, heals)
         health = healthText,
         classification = classificationIcon,
         healBar = healBar,
+        powerBar = powerBar,
+        powerDivider = powerDivider,
+        powerText = powerText,
         layoutBorder = layoutBorder,
         width = sizes.width,
         height = sizes.height,
@@ -234,7 +287,7 @@ local function CreateBlock(unit, name, small, classification, heals)
 end
 
 local player = CreateBlock("player", "TrashUIPlayerBlock", false, false, true)
-local target = CreateBlock("target", "TrashUITargetBlock", false, true, true)
+local target = CreateBlock("target", "TrashUITargetBlock", false, true, true, true)
 local focus = CreateBlock("focus", "TrashUIFocusBlock", true)
 local targetTarget = CreateBlock("targettarget", "TrashUITargetTargetBlock", true)
 RegisterUnitWatch(target.button)
@@ -396,6 +449,41 @@ local function UpdateHeals(block)
     healBar:SetValue(amount)
 end
 
+local function UpdatePowerColor(block)
+    local _, token = UnitPowerType(block.unit)
+    local color = PowerBarColor and PowerBarColor[Plain(token) or ""]
+    if color then
+        block.powerBar:SetStatusBarColor(color.r, color.g, color.b)
+    else
+        block.powerBar:SetStatusBarColor(MANA_COLOR[1], MANA_COLOR[2], MANA_COLOR[3])
+    end
+end
+
+-- Secret values only go to the StatusBar; a plain max of 0 (no power) leaves it empty.
+local function UpdatePower(block)
+    local powerBar = block.powerBar
+    if not powerBar then
+        return
+    end
+    local unit = block.unit
+    local max = UnitPowerMax(unit)
+    if not IsSecret(max) and max <= 0 then
+        powerBar:SetMinMaxValues(0, 1)
+        powerBar:SetValue(0)
+        block.powerText:SetText("")
+        return
+    end
+    powerBar:SetMinMaxValues(0, max)
+    powerBar:SetValue(UnitPower(unit))
+    -- Mana as a percent; rage and energy (out of 100) as the number.
+    local _, token = UnitPowerType(unit)
+    if Plain(token) == "MANA" then
+        block.powerText:SetFormattedText("%.0f%%", UnitPowerPercent(unit, nil, false, percentCurve))
+    else
+        block.powerText:SetFormattedText("%s", AbbreviateNumbers(UnitPower(unit), abbreviateOptions))
+    end
+end
+
 local function UpdateHealth(block)
     local unit = block.unit
     if not UnitExists(unit) then
@@ -420,6 +508,10 @@ local function RefreshBlock(block)
     Try(block.unit .. " name", UpdateName, block)
     Try(block.unit .. " classification", UpdateClassification, block)
     Try(block.unit .. " health", UpdateHealth, block)
+    if block.powerBar then
+        Try(block.unit .. " power colour", UpdatePowerColor, block)
+        Try(block.unit .. " power", UpdatePower, block)
+    end
 end
 
 -- Layout ------------------------------------------------------------------------------
@@ -453,6 +545,10 @@ local function Layout()
         block.button:SetSize(Snap(block.width), Snap(block.height))
         if block.healBar then
             block.healBar:SetWidth(Snap(block.width))
+        end
+        if block.powerBar then
+            block.powerBar:SetHeight(Snap(config.powerHeight))
+            block.powerDivider:SetHeight(px)
         end
         block.layoutBorder()
     end
@@ -583,6 +679,9 @@ events:RegisterUnitEvent("UNIT_NAME_UPDATE", "player", "target")
 events:RegisterUnitEvent("UNIT_FACTION", "player", "target")
 events:RegisterUnitEvent("UNIT_LEVEL", "player", "target")
 events:RegisterUnitEvent("UNIT_CLASSIFICATION_CHANGED", "target")
+events:RegisterUnitEvent("UNIT_POWER_FREQUENT", "target")
+events:RegisterUnitEvent("UNIT_MAXPOWER", "target")
+events:RegisterUnitEvent("UNIT_DISPLAYPOWER", "target")
 local focusEvents = CreateFrame("Frame")
 for _, event in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_FACTION", "UNIT_LEVEL" }) do
     focusEvents:RegisterUnitEvent(event, "focus")
@@ -621,6 +720,15 @@ local function OnEvent(_, event, unit)
             pcall(ns.OutlinePixel, entry[1], entry[2])
         end
         Layout()
+    elseif event == "UNIT_POWER_FREQUENT" or event == "UNIT_MAXPOWER" then
+        if unit == "target" then
+            Try("target power", UpdatePower, target)
+        end
+    elseif event == "UNIT_DISPLAYPOWER" then
+        if unit == "target" then
+            Try("target power colour", UpdatePowerColor, target)
+            Try("target power", UpdatePower, target)
+        end
     elseif event == "UNIT_HEAL_PREDICTION" then
         local block = byUnit[unit]
         if block then

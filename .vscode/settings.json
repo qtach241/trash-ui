@@ -30,7 +30,8 @@
         "PlayerFrame",
         "TargetFrame",
         "FocusFrame",
-        "GetDifficultyColor"
+        "GetDifficultyColor",
+        "PowerBarColor"
     ],
     "Lua.runtime.builtin": {
         "basic": "disable",

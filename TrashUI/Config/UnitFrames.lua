@@ -11,8 +11,9 @@ local _, ns = ...
 -- tops. All fill left to right on a black background. The bar is the unit's class colour for
 -- players, green for anything else. On the bar: "60 | Name Surname" right-aligned along the
 -- top, the level coloured as Blizzard's target frame colours it (by difficulty for units you
--- can attack), and "4724 | 100%" (23.5K above 10,000) right-aligned on the middle. Incoming
--- heals show past the health fill on the player's and target's bars.
+-- can attack), and "4724 | 100%" (23.5K above 10,000) right-aligned near the bottom. Incoming
+-- heals show past the health fill on the player's and target's bars. The target block has its
+-- power (mana, rage, energy) in a strip along its bottom.
 --
 -- The target block shows the elite / rare icon on its top-left corner; the player block shows
 -- the combat swords (or the resting Zzz) there, with the leader crown beside them.
@@ -29,6 +30,8 @@ ns.UnitFrameConfig = {
     gap = 5,            -- px between a block's border and its neighbour's border
     nameSize = 12,      -- level and name
     textSize = 14,      -- health and percent
+    powerHeight = 11,   -- the target's power strip, along the bottom of its block
+    powerTextSize = 9,  -- on the strip: mana as a percent, rage and energy as the number
     small = {           -- the focus and target-of-target blocks
         width = 120,
         height = 30,
