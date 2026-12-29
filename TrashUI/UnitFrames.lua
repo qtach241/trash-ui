@@ -1,0 +1,678 @@
+local _, ns = ...
+
+-- Player, target, focus and target-of-target health blocks, replacing Blizzard's frames
+-- (sizes in Config\UnitFrames.lua).
+--
+-- Each block is a SecureUnitButton (left-click targets the unit, right-click opens its menu)
+-- holding one bar in the resource bars' style (ns.CreateBar) with the raid frames' fill atlas.
+-- The player's and target's blocks flank the swing bar and resource bars, top edge level with
+-- the swing bar's top; the focus and target-of-target blocks sit outside them, level with
+-- their tops. Secure frames can't be laid out in combat, so a layout asked for in combat waits
+-- for PLAYER_REGEN_ENABLED. The target, focus and target-of-target blocks follow their units
+-- through RegisterUnitWatch, which works in combat. The target of target gets no unit events,
+-- so it is polled, as Blizzard's own target-of-target frame is.
+--
+-- Text: "level | name" right-aligned along the top and "health | percent" right-aligned on the
+-- middle (under the name on the small blocks).
+-- - Names: on this client UnitName returns the first name and the surname; both are shown,
+--   joined as NameUtil.FormatUnitNameForDisplay does (Blizzard_FrameXMLUtil, forever branch).
+-- - The level is coloured as TargetFrameMixin:CheckLevel colours it
+--   (Blizzard_UnitFrame\Mainline\TargetFrame.lua): GetDifficultyColor of
+--   C_PlayerInfo.GetContentDifficultyCreatureForPlayer for units you can attack, gold
+--   otherwise, "??" in red when the unit is too high to tell.
+-- - Health values are secret in combat: UnitHealth / UnitHealthMax only go to the StatusBar,
+--   to AbbreviateNumbers (Localization API: SecretArguments AllowedWhenTainted, so 23456 ->
+--   "23.5K" works in combat too) and to the FontString's formatting; the percent comes from
+--   UnitHealthPercent through a 0..1 -> 0..100 curve.
+--
+-- Icons: the target block shows the nameplates' elite / rare icon on its top-left corner
+-- (NamePlateClassificationFrameMixin, Blizzard_NamePlates). The player block shows Blizzard's
+-- combat swords or resting Zzz there and the leader crown beside them (PlayerFrame.lua / .xml,
+-- Blizzard_UnitFrame\Mainline).
+--
+-- Incoming heals (player and target): UnitGetIncomingHeals is secret, so it can't be added to
+-- the health. Instead a second StatusBar as wide as the block starts at the health fill's
+-- right edge (anchored to GetStatusBarTexture) and takes the secret amount against the secret
+-- max health, so the game works out its length; a clipping frame the size of the block cuts
+-- off what would overflow past its right edge.
+--
+-- Target auras use Blizzard's CustomAuraContainerTemplate (Blizzard_AuraContainer, forever
+-- branch), as the aura rows do: Blizzard's code picks the auras and fills in the icons. Three
+-- aura groups in one flow layout as wide as the block: your debuffs (isFromPlayerOrPlayerPet),
+-- other debuffs, then buffs on a new line. Debuffs carry the dispel-type border of Blizzard's
+-- TargetFrameDebuffButtonTemplate (UI-Debuff-Overlays, coloured by dispel type).
+
+local config = ns.UnitFrameConfig
+local smallConfig = config.small
+local auraConfig = config.auras
+
+local TEXTURE = "RaidFrame-Hp-Fill"     -- Blizzard's raid frame health fill (CompactUnitFrame.xml)
+local TEXT_PADDING = 6
+local NAME_PADDING_TOP = 4
+local MOB_COLOR = { 0.15, 0.75, 0.20 }
+local BACKGROUND_COLOR = { 0, 0, 0, 1 }
+local HEAL_COLOR = { 0.0, 0.83, 0.77, 0.8 } -- Blizzard's raid-frame heal prediction teal
+local LEVEL_COLOR = { 1.0, 0.82, 0.0 }      -- Blizzard's level colour for units you can't attack
+local UNKNOWN_LEVEL_COLOR = { 1.0, 0.1, 0.1 }
+local SEPARATOR = " || "                    -- "||" is the font string escape for one "|"
+local SURNAME_SEPARATOR = Constants and Constants.CharacterNameSeparatorConsts
+    and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR or " "
+local TOT_UPDATE_INTERVAL = 0.2
+local CLASSIFICATION_SIZE = 20              -- the target's elite / rare icon
+local COMBAT_SIZE = 20                      -- the player's combat swords
+local REST_SIZE = 30                        -- the player's Zzz (Blizzard's size)
+local LEADER_SIZE = 16                      -- the player's leader crown
+-- As the nameplates show them (NamePlateClassificationFrameMixin:GetClassificationAtlasElement).
+local CLASSIFICATION_ATLAS = {
+    elite = "nameplates-icon-elite-gold",
+    worldboss = "nameplates-icon-elite-gold",
+    rareelite = "nameplates-icon-elite-silver",
+    rare = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Star",
+}
+
+local IsSecret = ns.IsSecret
+
+local UnitFrames = ns:RegisterModule("unitframes", {}, {
+    { "debug", "print the blocks' size and the target's colour, classification and level" },
+})
+
+-- 0..1 -> 0..100, evaluated by the game so the secret percent never passes through our code.
+local percentCurve = C_CurveUtil.CreateCurve()
+percentCurve:AddPoint(0, 0)
+percentCurve:AddPoint(1, 100)
+
+-- Health below 10,000 as is, above it in thousands (and millions) with one decimal: 23456 ->
+-- "23.5K". The breakpoints follow the NumberAbbreviationBreakpoint doc (significandDivisor x
+-- fractionDivisor = the named order).
+local abbreviateOptions
+do
+    local breakpoints = {
+        { breakpoint = 1000000, abbreviation = "M", significandDivisor = 100000, fractionDivisor = 10,
+          abbreviationIsGlobal = false },
+        { breakpoint = 10000, abbreviation = "K", significandDivisor = 100, fractionDivisor = 10,
+          abbreviationIsGlobal = false },
+    }
+    abbreviateOptions = { breakpointData = breakpoints }
+    local ok, abbreviateConfig = pcall(CreateAbbreviateConfig, breakpoints)
+    if ok and abbreviateConfig then
+        abbreviateOptions = { config = abbreviateConfig }
+    end
+end
+
+local function Plain(value)
+    if IsSecret(value) then
+        return nil
+    end
+    return value
+end
+
+local function ClassColor(unit)
+    local _, classFile = UnitClass(unit)
+    classFile = Plain(classFile)
+    local color = classFile and C_ClassColor.GetClassColor(classFile)
+    if color then
+        return color.r, color.g, color.b
+    end
+end
+
+local function Hex(color)
+    return ("%02x%02x%02x"):format(math.floor(color[1] * 255 + 0.5), math.floor(color[2] * 255 + 0.5),
+        math.floor(color[3] * 255 + 0.5))
+end
+
+-- The unit's level wrapped in its colour code, as TargetFrameMixin:CheckLevel colours it; nil
+-- if the level can't be read.
+local function LevelText(unit)
+    local level = Plain(UnitEffectiveLevel(unit))
+    if type(level) ~= "number" then
+        return nil
+    end
+    if level <= 0 then
+        return ("|cff%s??|r"):format(Hex(UNKNOWN_LEVEL_COLOR))
+    end
+    local color = LEVEL_COLOR
+    if Plain(UnitCanAttack("player", unit)) then
+        local difficulty = Plain(C_PlayerInfo.GetContentDifficultyCreatureForPlayer(unit))
+        local difficultyColor = difficulty and GetDifficultyColor(difficulty)
+        if difficultyColor then
+            color = { difficultyColor.r, difficultyColor.g, difficultyColor.b }
+        end
+    end
+    return ("|cff%s%d|r"):format(Hex(color), level)
+end
+
+-- Blocks ------------------------------------------------------------------------------
+
+local blocks = {}
+
+-- The raid frames' fill atlas on a StatusBar; the bar colour tints it.
+local function SetFillAtlas(bar)
+    bar:SetStatusBarTexture(TEXTURE)
+    local fill = bar:GetStatusBarTexture()
+    if fill:GetAtlas() ~= TEXTURE then
+        fill:SetAtlas(TEXTURE)
+    end
+end
+
+-- small: the focus and target-of-target sizes, with the health under the name instead of on
+-- the middle. classification: show the elite / rare icon. heals: show incoming heals.
+local function CreateBlock(unit, name, small, classification, heals)
+    local sizes = small and smallConfig or config
+    local button = CreateFrame("Button", name, UIParent, "SecureUnitButtonTemplate")
+    ns.SetLayer(button)
+    button:SetSize(sizes.width, sizes.height)
+    button:SetAttribute("unit", unit)
+    button:SetAttribute("*type1", "target")
+    button:SetAttribute("*type2", "togglemenu")
+    button:RegisterForClicks("AnyUp")
+
+    local bar, overlay, layoutBorder = ns.CreateBar(nil, button, sizes.height, MOB_COLOR)
+    bar:SetAllPoints(button)
+    SetFillAtlas(bar)
+    -- Opaque, over the shared bar style's see-through background.
+    local background = bar:CreateTexture(nil, "BACKGROUND", nil, 1)
+    background:SetAllPoints()
+    background:SetColorTexture(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_COLOR[3],
+        BACKGROUND_COLOR[4])
+
+    local healBar
+    if heals then
+        local clip = CreateFrame("Frame", nil, bar)
+        clip:SetAllPoints(bar)
+        clip:SetClipsChildren(true)
+        clip:SetFrameLevel(bar:GetFrameLevel() + 1)
+        overlay:SetFrameLevel(bar:GetFrameLevel() + 2) -- the text and border stay on top
+        local fill = bar:GetStatusBarTexture()
+        healBar = CreateFrame("StatusBar", nil, clip)
+        healBar:SetPoint("TOPLEFT", fill, "TOPRIGHT", 0, 0)
+        healBar:SetPoint("BOTTOMLEFT", fill, "BOTTOMRIGHT", 0, 0)
+        healBar:SetWidth(sizes.width)
+        SetFillAtlas(healBar)
+        healBar:SetStatusBarColor(HEAL_COLOR[1], HEAL_COLOR[2], HEAL_COLOR[3], HEAL_COLOR[4])
+        healBar:SetMinMaxValues(0, 1)
+        healBar:SetValue(0)
+    end
+
+    local nameText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+    local healthText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+    for text, size in pairs({ [nameText] = sizes.nameSize, [healthText] = sizes.textSize }) do
+        local path, _, flags = text:GetFont()
+        text:SetFont(path, size, flags)
+        text:SetWordWrap(false)
+    end
+    nameText:SetPoint("TOPLEFT", overlay, "TOPLEFT", TEXT_PADDING, -NAME_PADDING_TOP)
+    nameText:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -TEXT_PADDING, -NAME_PADDING_TOP)
+    nameText:SetJustifyH("RIGHT")
+    -- On a small block the middle would overlap the name: centred in the space under it instead.
+    local healthY = small and -(NAME_PADDING_TOP + sizes.nameSize) / 2 or 0
+    healthText:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING, healthY)
+    healthText:SetJustifyH("RIGHT")
+
+    local classificationIcon
+    if classification then
+        -- Centred on the top-left corner, over the border.
+        classificationIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 7)
+        classificationIcon:SetSize(CLASSIFICATION_SIZE, CLASSIFICATION_SIZE)
+        classificationIcon:SetPoint("CENTER", button, "TOPLEFT", 0, 0)
+        classificationIcon:Hide()
+    end
+
+    local block = {
+        unit = unit,
+        button = button,
+        bar = bar,
+        name = nameText,
+        health = healthText,
+        classification = classificationIcon,
+        healBar = healBar,
+        layoutBorder = layoutBorder,
+        width = sizes.width,
+        height = sizes.height,
+    }
+    blocks[#blocks + 1] = block
+    return block
+end
+
+local player = CreateBlock("player", "TrashUIPlayerBlock", false, false, true)
+local target = CreateBlock("target", "TrashUITargetBlock", false, true, true)
+local focus = CreateBlock("focus", "TrashUIFocusBlock", true)
+local targetTarget = CreateBlock("targettarget", "TrashUITargetTargetBlock", true)
+RegisterUnitWatch(target.button)
+RegisterUnitWatch(focus.button)
+RegisterUnitWatch(targetTarget.button)
+
+-- Player status icons ---------------------------------------------------------------
+
+-- As PlayerFrame_UpdateStatus shows them: crossed swords while auto-attacking
+-- (PLAYER_ENTER_COMBAT) or in combat (PLAYER_REGEN_DISABLED), else the animated Zzz while
+-- resting, both centred on the block's top-left corner. The leader crown (the guide icon in
+-- LFG groups, PlayerFrame_UpdatePartyLeader) sits on the top edge beside them.
+local statusFrame = CreateFrame("Frame", nil, player.button)
+statusFrame:SetAllPoints(player.button)
+statusFrame:SetFrameLevel(player.button:GetFrameLevel() + 10)
+
+local combatIcon = statusFrame:CreateTexture(nil, "OVERLAY")
+combatIcon:SetAtlas("UI-HUD-UnitFrame-Player-CombatIcon")
+combatIcon:SetSize(COMBAT_SIZE, COMBAT_SIZE)
+combatIcon:SetPoint("CENTER", player.button, "TOPLEFT", 0, 0)
+combatIcon:Hide()
+
+-- PlayerRestLoop: a 42-frame flipbook (7 rows x 6 columns) looping every 1.5 s.
+local restIcon = statusFrame:CreateTexture(nil, "OVERLAY")
+restIcon:SetAtlas("UI-HUD-UnitFrame-Player-Rest-Flipbook")
+restIcon:SetSize(REST_SIZE, REST_SIZE)
+restIcon:SetPoint("CENTER", player.button, "TOPLEFT", 0, 0)
+restIcon:Hide()
+local restAnimation = restIcon:CreateAnimationGroup()
+restAnimation:SetLooping("REPEAT")
+local restFlipBook = restAnimation:CreateAnimation("FlipBook")
+restFlipBook:SetDuration(1.5)
+restFlipBook:SetFlipBookRows(7)
+restFlipBook:SetFlipBookColumns(6)
+restFlipBook:SetFlipBookFrames(42)
+restFlipBook:SetFlipBookFrameWidth(0)
+restFlipBook:SetFlipBookFrameHeight(0)
+restFlipBook:SetSmoothing("NONE")
+
+local leaderIcon = statusFrame:CreateTexture(nil, "OVERLAY")
+leaderIcon:SetSize(LEADER_SIZE, LEADER_SIZE)
+leaderIcon:SetPoint("CENTER", player.button, "TOPLEFT", COMBAT_SIZE, 0)
+leaderIcon:Hide()
+
+local autoAttacking, onHateList = false, false
+
+local function UpdateStatus()
+    local inCombat = autoAttacking or onHateList
+    combatIcon:SetShown(inCombat)
+    local resting = not inCombat and IsResting()
+    restIcon:SetShown(resting)
+    if resting then
+        if not restAnimation:IsPlaying() then
+            restAnimation:Play()
+        end
+    else
+        restAnimation:Stop()
+    end
+end
+
+local function UpdateLeader()
+    if UnitIsGroupLeader("player") then
+        leaderIcon:SetAtlas(HasLFGRestrictions() and "UI-HUD-UnitFrame-Player-Group-GuideIcon"
+            or "UI-HUD-UnitFrame-Player-Group-LeaderIcon")
+        leaderIcon:Show()
+    else
+        leaderIcon:Hide()
+    end
+end
+
+local statusEvents = CreateFrame("Frame")
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_UPDATE_RESTING",
+    "PARTY_LEADER_CHANGED", "GROUP_ROSTER_UPDATE" }) do
+    statusEvents:RegisterEvent(event)
+end
+statusEvents:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_ENTER_COMBAT" then
+        autoAttacking = true
+    elseif event == "PLAYER_LEAVE_COMBAT" then
+        autoAttacking = false
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        onHateList = true
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        onHateList = false
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        onHateList = UnitAffectingCombat("player") and true or false
+    end
+    UpdateStatus()
+    UpdateLeader()
+end)
+
+-- Updates -----------------------------------------------------------------------------
+
+-- Errors in one update can't stop the others; each distinct error is printed once.
+local reportedErrors = {}
+local function Try(what, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        local message = IsSecret(err) and "<secret error>" or tostring(err)
+        if not reportedErrors[what .. message] then
+            reportedErrors[what .. message] = true
+            ns:Print(("unitframes: %s failed: %s"):format(what, message))
+        end
+    end
+end
+
+local function UpdateColor(block)
+    local unit = block.unit
+    local r, g, b
+    if Plain(UnitIsPlayer(unit)) then
+        r, g, b = ClassColor(unit)
+    end
+    if not r then
+        r, g, b = MOB_COLOR[1], MOB_COLOR[2], MOB_COLOR[3]
+    end
+    block.bar:SetStatusBarColor(r, g, b)
+end
+
+-- "level | first name surname" (the surname is UnitName's second return on this client; nil
+-- for NPCs). The names may be secret: then they only go to the FontString's formatting.
+local function UpdateName(block)
+    local name, surname = UnitName(block.unit)
+    local level = LevelText(block.unit)
+    local prefix = level and (level .. SEPARATOR) or ""
+    if IsSecret(surname) or (surname and surname ~= "") then
+        block.name:SetFormattedText("%s%s%s%s", prefix, name, SURNAME_SEPARATOR, surname)
+    else
+        block.name:SetFormattedText("%s%s", prefix, name)
+    end
+end
+
+local function UpdateClassification(block)
+    local icon = block.classification
+    if not icon then
+        return
+    end
+    local atlas = CLASSIFICATION_ATLAS[Plain(UnitClassification(block.unit)) or ""]
+    if atlas then
+        icon:SetAtlas(atlas)
+        icon:Show()
+    else
+        icon:Hide()
+    end
+end
+
+-- The amount may be secret (then it only goes to the StatusBar) or nil with no heals coming.
+local function UpdateHeals(block)
+    local healBar = block.healBar
+    if not healBar then
+        return
+    end
+    local unit = block.unit
+    healBar:SetMinMaxValues(0, UnitHealthMax(unit))
+    local amount = UnitGetIncomingHeals(unit)
+    if not IsSecret(amount) and not amount then
+        amount = 0
+    end
+    healBar:SetValue(amount)
+end
+
+local function UpdateHealth(block)
+    local unit = block.unit
+    if not UnitExists(unit) then
+        return
+    end
+    block.bar:SetMinMaxValues(0, UnitHealthMax(unit))
+    block.bar:SetValue(UnitHealth(unit))
+    Try(unit .. " heals", UpdateHeals, block)
+    if Plain(UnitIsDeadOrGhost(unit)) then
+        block.health:SetText(DEAD)
+        return
+    end
+    block.health:SetFormattedText("%s%s%.0f%%", AbbreviateNumbers(UnitHealth(unit), abbreviateOptions),
+        SEPARATOR, UnitHealthPercent(unit, false, percentCurve))
+end
+
+local function RefreshBlock(block)
+    if not UnitExists(block.unit) then
+        return
+    end
+    Try(block.unit .. " colour", UpdateColor, block)
+    Try(block.unit .. " name", UpdateName, block)
+    Try(block.unit .. " classification", UpdateClassification, block)
+    Try(block.unit .. " health", UpdateHealth, block)
+end
+
+-- Layout ------------------------------------------------------------------------------
+
+local layoutPending = false
+
+-- The top edge is level with the swing bar's top (the resource bars' without it).
+local function Layout()
+    if InCombatLockdown() then
+        layoutPending = true
+        return
+    end
+    layoutPending = false
+    local topFrame = ns.swingBar or ns.layoutAnchor
+    local px = ns.PixelSize(UIParent)
+    local function Snap(value)
+        return math.floor(value / px + 0.5) * px
+    end
+    -- Borders are drawn outside each frame, so the gap is measured between the two borders.
+    local offset = Snap(config.gap) + 2 * px
+
+    player.button:ClearAllPoints()
+    player.button:SetPoint("TOPRIGHT", topFrame, "TOPLEFT", -offset, 0)
+    target.button:ClearAllPoints()
+    target.button:SetPoint("TOPLEFT", topFrame, "TOPRIGHT", offset, 0)
+    focus.button:ClearAllPoints()
+    focus.button:SetPoint("TOPRIGHT", player.button, "TOPLEFT", -offset, 0)
+    targetTarget.button:ClearAllPoints()
+    targetTarget.button:SetPoint("TOPLEFT", target.button, "TOPRIGHT", offset, 0)
+    for _, block in ipairs(blocks) do
+        block.button:SetSize(Snap(block.width), Snap(block.height))
+        if block.healBar then
+            block.healBar:SetWidth(Snap(block.width))
+        end
+        block.layoutBorder()
+    end
+end
+
+-- Target auras ------------------------------------------------------------------------
+
+local auraContainer
+local auraBorders = {}
+
+local function DecorateAura(button, size, debuff)
+    button:SetSize(size, size)
+
+    local border = button:CreateTexture(nil, "BACKGROUND")
+    border:SetColorTexture(0, 0, 0, 1)
+    ns.OutlinePixel(border, button)
+    auraBorders[#auraBorders + 1] = { border, button }
+
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints()
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    button:SetIcon(icon)
+
+    local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+    cooldown:SetAllPoints(icon)
+    cooldown:SetDrawEdge(false)
+    cooldown:SetReverse(true)
+    cooldown:SetHideCountdownNumbers(true)
+    button:SetDurationCooldown(cooldown)
+
+    local overlay = CreateFrame("Frame", nil, button)
+    overlay:SetAllPoints()
+    overlay:SetFrameLevel(cooldown:GetFrameLevel() + 2)
+
+    local count = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 1, 0)
+    button:SetApplicationCount(count)
+
+    if debuff then
+        local dispel = overlay:CreateTexture(nil, "OVERLAY")
+        dispel:SetTexture("Interface\\Buttons\\UI-Debuff-Overlays")
+        dispel:SetTexCoord(0.296875, 0.5703125, 0, 0.515625)
+        dispel:SetPoint("TOPLEFT", button, "TOPLEFT", -1, 1)
+        dispel:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 1, -1)
+        button:AddDispelTypeTexture(dispel, {
+            style = Enum.CustomAuraButtonDispelTypeTextureStyle.PreserveAsset,
+            showWithoutDispelType = true,
+        })
+    end
+end
+
+local function AddGroup(key, filter, size, debuff, maxCount, candidateFilters, layout)
+    local initError
+    auraContainer:AddAuraGroup(key, filter, {
+        maxFrameCount = maxCount,
+        candidateFilters = candidateFilters,
+        layout = layout,
+        initializeFrame = function(button)
+            local ok, err = pcall(DecorateAura, button, size, debuff)
+            if not ok then
+                initError = err
+            end
+        end,
+    })
+    if initError then
+        error(("%s: %s"):format(key, tostring(initError)))
+    end
+end
+
+local function BuildAuras()
+    local px = ns.PixelSize(UIParent)
+    local spacing = auraConfig.spacing
+
+    auraContainer = CreateFrame("AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+    ns.SetLayer(auraContainer)
+    auraContainer:SetUnit("target")
+    auraContainer:SetFlowLayoutMaximumLineSize(config.width)
+
+    -- The flow layout adds elementSpacing after every icon and groupSpacing before the next
+    -- group; groupSpacing 0 keeps the gap between the two debuff groups a single spacing.
+    AddGroup("myDebuffs", "HARMFUL", auraConfig.largeSize, true, auraConfig.maxDebuffs,
+        { isFromPlayerOrPlayerPet = true },
+        { elementSpacing = spacing, lineSpacing = spacing, groupSpacing = 0 })
+    AddGroup("debuffs", "HARMFUL", auraConfig.size, true, auraConfig.maxDebuffs,
+        { isFromPlayerOrPlayerPet = false },
+        { elementSpacing = spacing, lineSpacing = spacing, groupSpacing = 0 })
+    AddGroup("buffs", "HELPFUL", auraConfig.size, false, auraConfig.maxBuffs, nil,
+        { elementSpacing = spacing, lineSpacing = spacing, groupSpacing = 0,
+          forceNewLine = true, groupLineSpacing = spacing })
+
+    local offset = math.floor(auraConfig.offsetY / px + 0.5) * px + px
+    auraContainer:SetPoint("TOPLEFT", target.button, "BOTTOMLEFT", 0, -offset)
+    auraContainer:SetEnabled(true)
+    auraContainer:UpdateAllAuras()
+end
+
+-- Blizzard's frames -------------------------------------------------------------------
+
+-- As oUF and ElvUI do: no events, and parented to a hidden frame so nothing can show it.
+local hiddenParent = CreateFrame("Frame")
+hiddenParent:Hide()
+
+local function HideBlizzard(frame)
+    if not frame then
+        return
+    end
+    frame:UnregisterAllEvents()
+    frame:Hide()
+    frame:SetParent(hiddenParent)
+end
+
+-- Events ------------------------------------------------------------------------------
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_TARGET_CHANGED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:RegisterEvent("PLAYER_FOCUS_CHANGED")
+events:RegisterUnitEvent("UNIT_TARGET", "target")
+events:RegisterEvent("UI_SCALE_CHANGED")
+events:RegisterEvent("DISPLAY_SIZE_CHANGED")
+-- RegisterUnitEvent takes at most two units, so the focus has its own frame.
+events:RegisterUnitEvent("UNIT_HEALTH", "player", "target")
+events:RegisterUnitEvent("UNIT_MAXHEALTH", "player", "target")
+events:RegisterUnitEvent("UNIT_HEAL_PREDICTION", "player", "target")
+events:RegisterUnitEvent("UNIT_NAME_UPDATE", "player", "target")
+events:RegisterUnitEvent("UNIT_FACTION", "player", "target")
+events:RegisterUnitEvent("UNIT_LEVEL", "player", "target")
+events:RegisterUnitEvent("UNIT_CLASSIFICATION_CHANGED", "target")
+local focusEvents = CreateFrame("Frame")
+for _, event in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_FACTION", "UNIT_LEVEL" }) do
+    focusEvents:RegisterUnitEvent(event, "focus")
+end
+
+local byUnit = { player = player, target = target, focus = focus }
+
+local function OnEvent(_, event, unit)
+    if event == "PLAYER_LOGIN" then
+        HideBlizzard(PlayerFrame)
+        HideBlizzard(TargetFrame)
+        HideBlizzard(FocusFrame)
+        Try("target auras", BuildAuras)
+        Layout()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        Layout()
+        for _, block in ipairs(blocks) do
+            RefreshBlock(block)
+        end
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        RefreshBlock(target)
+        RefreshBlock(targetTarget)
+        if auraContainer then
+            auraContainer:UpdateAllAuras()
+        end
+    elseif event == "PLAYER_FOCUS_CHANGED" then
+        RefreshBlock(focus)
+    elseif event == "UNIT_TARGET" then
+        RefreshBlock(targetTarget)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if layoutPending then
+            Layout()
+        end
+    elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+        for _, entry in ipairs(auraBorders) do
+            pcall(ns.OutlinePixel, entry[1], entry[2])
+        end
+        Layout()
+    elseif event == "UNIT_HEAL_PREDICTION" then
+        local block = byUnit[unit]
+        if block then
+            Try(unit .. " heals", UpdateHeals, block)
+        end
+    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+        local block = byUnit[unit]
+        if block then
+            Try(unit .. " health", UpdateHealth, block)
+        end
+    elseif event == "UNIT_NAME_UPDATE" or event == "UNIT_FACTION" or event == "UNIT_LEVEL"
+        or event == "UNIT_CLASSIFICATION_CHANGED" then
+        local block = byUnit[unit]
+        if block then
+            RefreshBlock(block)
+        end
+    end
+end
+events:SetScript("OnEvent", OnEvent)
+focusEvents:SetScript("OnEvent", OnEvent)
+
+-- The target of target has no unit events: poll it while it exists.
+local poll = CreateFrame("Frame")
+local sincePoll = 0
+poll:SetScript("OnUpdate", function(_, elapsed)
+    sincePoll = sincePoll + elapsed
+    if sincePoll >= TOT_UPDATE_INTERVAL then
+        sincePoll = 0
+        if UnitExists("targettarget") then
+            RefreshBlock(targetTarget)
+        end
+    end
+end)
+
+-- Slash -------------------------------------------------------------------------------
+
+function UnitFrames:OnSlashCommand(args)
+    if args and args:lower() == "debug" then
+        local function Describe(v)
+            return IsSecret(v) and "<secret>" or tostring(v)
+        end
+        ns:Print(("unitframes: %s x %s, layout pending %s"):format(
+            Describe(player.button:GetWidth()), Describe(player.button:GetHeight()),
+            tostring(layoutPending)))
+        if UnitExists("target") then
+            local _, classFile = UnitClass("target")
+            ns:Print(("unitframes: target is player %s, class %s, classification %s, level %s"):format(
+                Describe(UnitIsPlayer("target")), Describe(classFile),
+                Describe(UnitClassification("target")), Describe(UnitEffectiveLevel("target"))))
+        end
+        ns:Print(("unitframes: target auras %s"):format(auraContainer and "on" or "off"))
+    else
+        ns:Print("usage: /tui unitframes debug")
+    end
+end

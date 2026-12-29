@@ -15,6 +15,7 @@ Config\Auras.lua
 Config\Cooldowns.lua
 Config\CdAlerts.lua
 Config\Timeline.lua
+Config\UnitFrames.lua
 Config\Classes\Warrior.lua
 
 MeleeIndicator.lua
@@ -30,5 +31,6 @@ CastBar.lua
 AuraGroups.lua
 CooldownRows.lua
 CastHistory.lua
+UnitFrames.lua
 TimelineData.lua
 Timeline.lua
