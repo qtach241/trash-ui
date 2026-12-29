@@ -16,7 +16,7 @@ local _, ns = ...
 local YELLOW = { 0.80, 0.68, 0.10 }
 local GREEN = { 0.20, 0.65, 0.20 }
 local ORANGE = { 1.00, 0.55, 0.10 }
-local VIOLET = { 0.80, 0.45, 1.00 }
+local PINK = { 1.00, 0.40, 0.75 }
 
 ns.Classes.WARRIOR = {
     bars = { "rage" },
@@ -101,7 +101,6 @@ ns.Classes.WARRIOR = {
     },
 
     timeline = {
-        { name = "Death Wish", duration = 30, cooldown = 180, color = ORANGE },
-        { name = "Recklessness", duration = 15, cooldown = 1800, color = VIOLET },
+        { name = "Death Wish", duration = 30, cooldown = 180, color = ORANGE, activeColor = PINK },
     },
 }

@@ -14,11 +14,12 @@ local _, ns = ...
 --               in the reference, so you're ahead of its pace
 --   this pull   bars left behind by the now line: the boss's health at each moment of this
 --               attempt. Below the reference line means you're ahead of the last kill's pace.
---   projection  where this pull is heading, from its pace so far: a gold line at the projected
---               kill with the seconds left, and a line with the spell's icon and a countdown at
---               each ideal cast of the class's `timeline` cooldowns. They move as the pace
---               changes, and fade in over the first seconds (an early projection is noisy).
---               Cast when the icon meets the now line (countdown 0).
+--   ideal casts the best times for the class's `timeline` cooldowns in the reference kill: a
+--               line with the spell's icon at the top of the plot, over a bar as long as its
+--               buff. They don't move: they come from the reference kill alone.
+--   your casts  when you cast one of those cooldowns this pull, its icon at the bottom of the
+--               plot, and this pull's bars in the cooldown's `activeColor` while its buff lasts
+--               (Death Wish: pink instead of red).
 -- The chart is as long as the reference kill plus `margin`, so a slower pull still fits (or
 -- `noReference` s long for a boss with no reference kill yet). It stays up for `hold` s after
 -- the encounter ends.
@@ -26,23 +27,20 @@ local _, ns = ...
 -- This pull's bars follow boss1, the unit the game gives an engaged raid boss (its boss frame),
 -- so targeting an add doesn't change them. While boss1 is gone, the bars keep its last health.
 --
--- The projected kill: the reference kill stretched or squeezed to this pull's pace. If the
--- reference took 38 s to reach 60% and this pull got there in 30 s, this pull is going at
--- 30 / 38 of the reference's time, so the reference's 79 s kill projects to 79 * 30 / 38 =
--- 62 s. With no reference kill, the pace so far is taken to hold (60% left after 30 s: the
--- boss dies at 75 s).
---
--- Ideal casts: the last cast of a cooldown ends exactly as the boss dies, so it covers the
--- execute phase and the end of the fight (Death Wish, 30 s: cast at projected kill - 30).
--- Each earlier cast is one cooldown before the next, as many as fit the reference kill (an
--- 8 minute kill: Death Wish at 7:30, 4:30 and 1:30). In the class config
--- (Config\Classes\<Class>.lua):
+-- Ideal casts: the last cast of a cooldown ends exactly as the reference boss dies, so it
+-- covers the execute phase and what comes before it, with none of it wasted after the kill
+-- (Death Wish, 30 s: cast 30 s before the kill). As many earlier casts as fit go as early as
+-- they can: on the pull, then each time the cooldown is ready again (an 8 minute kill: Death
+-- Wish at 0:00, 3:00 and 7:30). The earlier casts then never push the last one out: a pull
+-- can be that much faster than the reference (here 1:30) and the last cast still fits.
+-- In the class config (Config\Classes\<Class>.lua):
 --   timeline = {
---       { name = "Death Wish", duration = 30, cooldown = 180, color = { r, g, b } },
+--       { name = "Death Wish", duration = 30, cooldown = 180, color = { r, g, b },
+--         activeColor = { r, g, b } },
 --   }
--- name (or spellIds) as in the other sections; duration and cooldown in s. Spells you don't
--- know are left out. `/tui timeline plan [encounterID]` prints the casts at a reference kill's
--- own pace.
+-- name (or spellIds) as in the other sections; duration and cooldown in s; color for its
+-- markers; activeColor (optional) for this pull's bars while its buff lasts. Spells you don't
+-- know are left out. `/tui timeline plan [encounterID]` prints the ideal casts.
 --
 -- Refresh the reference kills after a raid: run Tools/build_timeline.py (raid kills only) (advanced combat
 -- logging on, logging started with /combatlog), then /reload.

@@ -18,18 +18,15 @@ local _, ns = ...
 -- difference. The secret result goes straight to SetFormattedText. The label is anchored to
 -- the top of the now column's bar, so it rides on this pull's health without reading it.
 --
--- Projected kill: when this pull's boss will die, from its health h now (t s in). With a
--- reference kill (killed at T), the reference reached h at tau(h); this pull runs at
--- t / tau(h) of its pace, and the rest of the fight is taken to go at that pace too:
---     kill = T * t / tau(h)
--- Without one, the pace so far is taken to hold: kill = t * 100 / (100 - h). Either way h is
--- secret, so on each projection a curve maps every health (0-100 %) to its projected kill and
--- the game evaluates it. The secret result drives the markers without being read: each is a
--- hidden horizontal StatusBar whose range is shifted by the marker's offset (0 for the kill,
--- the buff's duration for a cast: Death Wish at kill - 30), so its fill ends at the marker's
--- time, and the marker's line, icon and countdown are anchored to the end of the fill. The
--- class config's `timeline` cooldowns each get one marker per cast that fits the reference
--- kill: the last ends as the boss dies, each earlier one a cooldown before the next.
+-- Ideal casts (the class config's `timeline` cooldowns), from the reference kill alone, so
+-- they stay put: the last cast of each ends as the reference boss dies; as many earlier casts
+-- as fit go as early as they can (on the pull, then each time it's ready again), which leaves
+-- the last one the most slack. Each is drawn at the top of the plot as an icon on a line, over
+-- a bar as long as its buff.
+--
+-- Casts this pull: when you cast one of those cooldowns (UNIT_SPELLCAST_SUCCEEDED, as
+-- CastSounds.lua hears it), its icon goes at the bottom of the plot at that time, and while
+-- its buff lasts this pull's columns take the cooldown's `activeColor` instead of red.
 --
 -- APIs (forever API documentation):
 --   ENCOUNTER_START (encounterID, encounterName, difficultyID, groupSize)
@@ -39,6 +36,8 @@ local _, ns = ...
 --                                            only ever passed to SetValue / SetFormattedText
 --   C_CurveUtil.CreateCurve, curve:ClearPoints / AddPoint(x, y)   linear between points
 --   StatusBar:GetStatusBarTexture   the fill, which the live label is anchored to
+--   UNIT_SPELLCAST_SUCCEEDED (unit, castGUID, spellID)   your casts
+--   C_Spell.GetSpellName(spellID)   a cast's name, to match by name
 --   UnitExists(unit)
 --   Line:SetStartPoint / SetEndPoint / SetThickness  the reference line and the markers
 
@@ -70,12 +69,12 @@ local NOW_COLOR = { 1, 1, 1, 0.75 }
 local NOW_THICKNESS = 2
 local KILL_COLOR = { 1.00, 0.82, 0.20, 0.25 }   -- the reference kill's end, a faint vertical line
 local CAST_COLOR = { 1.00, 0.55, 0.10 }         -- a cooldown's default colour
-local CAST_LINE_ALPHA = 0.6
+local CAST_LINE_ALPHA = 0.6                      -- an ideal cast's line
+local CAST_WINDOW_ALPHA = 0.8                    -- the bar as long as its buff
+local CAST_WINDOW_HEIGHT = 3
 local CAST_ICON = 16
-local PROJECTED_COLOR = { 1.00, 0.82, 0.20, 0.7 } -- the projected kill marker
-local PROJECTION_INTERVAL = 0.1                  -- s between projections
-local PROJECTION_WARMUP = 10                     -- s the markers fade in over (noisy early on)
-local PROJECTION_CAP = 3                         -- projected kills cut off at this many charts
+local ACTIVE_ALPHA = 0.5                         -- columns while a cooldown's buff lasts
+local TEST_CAST_DELAY = 2                        -- s (fight time) a test pull casts after ideal
 local MARK_ICON = 16                             -- room above the plot for icons at the top
 local FONT_SIZE = 12
 local NOW_FONT_SIZE = 11
@@ -83,12 +82,12 @@ local NOW_FONT_SIZE = 11
 local Timeline = ns:RegisterModule("timeline", {}, {
     { "test [encounterID]", "play a sped-up sample pull (the latest reference kill by default)" },
     { "list", "list the reference kills" },
-    { "plan [encounterID]", "print the ideal cooldown casts at a reference kill's pace" },
+    { "plan [encounterID]", "print the ideal cooldown casts in a reference kill" },
     { "debug", "print the chart's state" },
     { "hide", "hide the chart" },
 })
 
-local Call = ns.Call
+local Call, IsSecret = ns.Call, ns.IsSecret
 local GetSpellTexture = C_Spell and C_Spell.GetSpellTexture
 
 local function FormatTime(t)
@@ -185,18 +184,8 @@ referenceNow:SetTextColor(REFERENCE_COLOR[1], REFERENCE_COLOR[2], REFERENCE_COLO
 local liveNow = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 SetFontSize(liveNow, NOW_FONT_SIZE, "OUTLINE")
 
--- The projection's markers sit on hidden bars twice the plot's width that end at its right
--- edge, so a marker before the pull is off the plot to the left: this frame clips them to it.
-local clip = CreateFrame("Frame", nil, frame)
-clip:SetAllPoints()
-clip:SetClipsChildren(true)
-clip:SetFrameLevel(frame:GetFrameLevel() + 3)
-
--- The projected kill, as a curve from health (0-1) to its projected kill time.
-local killCurve = NewCurve()
-
 -- Pools, reused from chart to chart.
-local columns, segments, markers = {}, {}, {}
+local columns, segments, ideals, castIcons = {}, {}, {}, {}
 
 local function Column(i)
     local column = columns[i]
@@ -216,31 +205,28 @@ local function Segment(i)
     return segments[i]
 end
 
--- A projection marker: a vertical line, an icon and a countdown at the end of a hidden bar's
--- fill. `curve` maps health to its countdown.
-local function Marker(i)
-    local marker = markers[i]
-    if not marker then
-        local bar = CreateFrame("StatusBar", nil, clip)
-        bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT")
-        bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT")
-        bar:SetWidth(2 * WIDTH)
-        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-        bar:SetStatusBarColor(0, 0, 0, 0)
-        local fill = bar:GetStatusBarTexture()
-        marker = { bar = bar, fill = fill, curve = NewCurve() }
-        marker.line = bar:CreateLine(nil, "OVERLAY")
-        marker.line:SetThickness(1)
-        marker.line:SetStartPoint("BOTTOMRIGHT", fill, 0, 0)
-        marker.line:SetEndPoint("TOPRIGHT", fill, 0, 0)
-        marker.icon = bar:CreateTexture(nil, "OVERLAY")
-        marker.icon:SetSize(CAST_ICON, CAST_ICON)
-        marker.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        marker.label = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        SetFontSize(marker.label, NOW_FONT_SIZE, "OUTLINE")
-        markers[i] = marker
+local function NewIcon()
+    local icon = overlay:CreateTexture(nil, "OVERLAY")
+    icon:SetSize(CAST_ICON, CAST_ICON)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    return icon
+end
+
+-- An ideal cast: a line at its time, its icon at the top and a bar as long as its buff.
+local function Ideal(i)
+    local ideal = ideals[i]
+    if not ideal then
+        ideal = { line = NewLine(CAST_COLOR, 1), icon = NewIcon() }
+        ideal.window = overlay:CreateTexture(nil, "ARTWORK")
+        ideals[i] = ideal
     end
-    return marker
+    return ideal
+end
+
+-- A cast this pull: its icon at the bottom.
+local function Cast(i)
+    castIcons[i] = castIcons[i] or NewIcon()
+    return castIcons[i]
 end
 
 -- State -------------------------------------------------------------------------------
@@ -280,21 +266,22 @@ local function KillTime(reference)
     return #health >= 2 and health[#health - 1] or reference.duration
 end
 
--- The class's timeline cooldowns that you know: { entry, spellID, duration, cooldown }.
+-- The class's timeline cooldowns that you know: { entry, spellID, name, duration, cooldown,
+-- row }.
 local function KnownCooldowns()
     local known = {}
     for _, entry in ipairs(ns.ClassConfig("timeline") or {}) do
         local spellID = ns.ResolveSpell(entry)
         if spellID then
-            known[#known + 1] = { entry = entry, spellID = spellID,
-                duration = entry.duration or 0, cooldown = entry.cooldown or 0 }
+            known[#known + 1] = { entry = entry, spellID = spellID, name = ns.SpellEntryName(entry),
+                duration = entry.duration or 0, cooldown = entry.cooldown or 0, row = #known + 1 }
         end
     end
     return known
 end
 
--- How many casts of a cooldown fit a kill: the last ends as the boss dies, each earlier one is
--- a cooldown before the next, while it's still in the fight.
+-- How many casts of a cooldown fit a kill: the last ends as the boss dies, and the earlier
+-- ones, a cooldown apart, must all be ready again by then.
 local function CastCount(kill, cooldown)
     if not kill or cooldown.cooldown <= 0 then
         return 1
@@ -302,89 +289,58 @@ local function CastCount(kill, cooldown)
     return math.floor(math.max(0, kill - cooldown.duration) / cooldown.cooldown) + 1
 end
 
--- The ideal casts in a reference kill at its own pace, in time order: { t, percent, entry }.
+-- The ideal casts in a reference kill, in time order: { t, percent, cooldown }.
 local function IdealCasts(reference)
     local casts = {}
     local kill = KillTime(reference)
     for _, cooldown in ipairs(KnownCooldowns()) do
-        for k = 0, CastCount(kill, cooldown) - 1 do
-            local t = math.max(0, kill - cooldown.duration - k * cooldown.cooldown)
+        local count = CastCount(kill, cooldown)
+        for k = 0, count - 1 do
+            -- k = 0 is the last cast, ending as the boss dies. The earlier ones go as early as
+            -- they can, on the pull and then each time it's ready again: the more time between
+            -- them and the last, the more a faster pull can take before the last one doesn't
+            -- fit any more.
+            local t = k == 0 and math.max(0, kill - cooldown.duration) or (count - 1 - k) * cooldown.cooldown
             casts[#casts + 1] = { t = t, percent = ReferenceAt(t, reference) or 100,
-                entry = cooldown.entry }
+                cooldown = cooldown }
         end
     end
     table.sort(casts, function(a, b) return a.t < b.t end)
     return casts
 end
 
--- tau(p) for p = 0-100: when the reference first came down to p %, interpolated.
-local function CrossingTimes(reference)
-    local health = reference.health
-    local count = #health / 2
-    local tau, i = {}, 1
-    for p = 100, 0, -1 do
-        while i <= count and health[2 * i] > p do
-            i = i + 1
-        end
-        if i > count then
-            tau[p] = KillTime(reference)
-        elseif i == 1 then
-            tau[p] = health[1]
-        else
-            local t0, p0, t1, p1 = health[2 * i - 3], health[2 * i - 2], health[2 * i - 1], health[2 * i]
-            tau[p] = t0 + (t1 - t0) * (p0 - p) / (p0 - p1)
-        end
-    end
-    return tau
+local function SpellTexture(spellID)
+    return Call(GetSpellTexture, spellID) or 134400 -- question mark
 end
 
--- The projected kill time with p % (an integer) left at t s in.
-local function ProjectedKill(t, p)
-    local cap = chart.length * PROJECTION_CAP
-    if chart.tau then
-        local tau = chart.tau[p]
-        return tau > 0 and math.min(cap, chart.referenceKill * t / tau) or cap
-    end
-    return p < 100 and math.min(cap, t * 100 / (100 - p)) or cap
-end
-
--- The markers for this chart: the projected kill, then each cast of each known cooldown.
-local function LayoutMarkers(reference)
+-- The ideal casts, from the reference kill: one row per cooldown, so casts close together
+-- don't cover each other.
+local function DrawIdeals(reference)
     local used = 0
-    local function Add(offset, color, spellID, row)
+    for _, cast in ipairs(reference and IdealCasts(reference) or {}) do
         used = used + 1
-        local marker = Marker(used)
-        marker.offset = offset
-        marker.bar:SetMinMaxValues(offset - chart.length, offset + chart.length)
-        marker.bar:SetValue(offset - chart.length)
-        marker.bar:SetAlpha(0)
-        marker.bar:Show()
-        marker.line:SetColorTexture(color[1], color[2], color[3], color[4] or CAST_LINE_ALPHA)
-        marker.label:SetTextColor(color[1], color[2], color[3])
-        marker.label:ClearAllPoints()
-        if spellID then
-            -- One row per spell, so casts close together don't cover each other.
-            marker.icon:SetTexture(Call(GetSpellTexture, spellID) or 134400) -- question mark
-            marker.icon:ClearAllPoints()
-            marker.icon:SetPoint("TOP", marker.fill, "TOPRIGHT", 0, -2 - (row - 1) * (CAST_ICON + 14))
-            marker.icon:Show()
-            marker.label:SetPoint("TOP", marker.icon, "BOTTOM", 0, -1)
-        else
-            marker.icon:Hide()
-            marker.label:SetPoint("BOTTOM", marker.fill, "BOTTOMRIGHT", 0, 2)
-        end
+        local ideal = Ideal(used)
+        local cooldown = cast.cooldown
+        local color = cooldown.entry.color or CAST_COLOR
+        local x = X(cast.t)
+        local top = HEIGHT - 2 - (cooldown.row - 1) * (CAST_ICON + CAST_WINDOW_HEIGHT + 3)
+        ideal.line:SetColorTexture(color[1], color[2], color[3], CAST_LINE_ALPHA)
+        PlaceVertical(ideal.line, x)
+        ideal.icon:SetTexture(SpellTexture(cooldown.spellID))
+        ideal.icon:ClearAllPoints()
+        ideal.icon:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", x, top)
+        ideal.window:SetColorTexture(color[1], color[2], color[3], CAST_WINDOW_ALPHA)
+        ideal.window:ClearAllPoints()
+        ideal.window:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", x, top - CAST_ICON - 1)
+        ideal.window:SetSize(math.max(1, X(cast.t + cooldown.duration) - x), CAST_WINDOW_HEIGHT)
+        ideal.line:Show()
+        ideal.icon:Show()
+        ideal.window:Show()
     end
-    Add(0, PROJECTED_COLOR)
-    local kill = reference and KillTime(reference)
-    for row, cooldown in ipairs(KnownCooldowns()) do
-        for k = 0, CastCount(kill, cooldown) - 1 do
-            Add(cooldown.duration + k * cooldown.cooldown, cooldown.entry.color or CAST_COLOR,
-                cooldown.spellID, row)
-        end
-    end
-    chart.markerCount = used
-    for i = used + 1, #markers do
-        markers[i].bar:Hide()
+    for i = used + 1, #ideals do
+        ideals[i].line:Hide()
+        ideals[i].icon:Hide()
+        ideals[i].window:Hide()
     end
 end
 
@@ -422,7 +378,7 @@ local function DrawReference(reference)
     for i = used + 1, #segments do
         segments[i]:Hide()
     end
-    LayoutMarkers(reference)
+    DrawIdeals(reference)
 end
 
 local function LayoutColumns()
@@ -525,51 +481,51 @@ local function Carry(i)
     end
 end
 
--- Moves the markers to this pull's projected kill. The projections of every health are plain
--- numbers; this pull's health picks one, inside the game.
-local projected = {}
-local function UpdateProjection(t)
-    local unit = chart.unit
-    if not chart.test and not (unit and killCurve) then
-        return                             -- boss1 gone: the markers stay put
+-- A cast of one of the timeline cooldowns this pull, at fight time t.
+local function AddCast(cooldown, t)
+    chart.casts[#chart.casts + 1] = { t = t, cooldown = cooldown }
+    local icon = Cast(#chart.casts)
+    icon:SetTexture(SpellTexture(cooldown.spellID))
+    icon:ClearAllPoints()
+    icon:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", X(t), 2 + (cooldown.row - 1) * (CAST_ICON + 2))
+    icon:Show()
+end
+
+local function ClearCasts()
+    chart.casts = {}
+    for _, icon in ipairs(castIcons) do
+        icon:Hide()
     end
-    for p = 0, 100 do
-        projected[p] = ProjectedKill(t, p)
-    end
-    local kill
-    if chart.test then
-        local h = TestHealth(t)
-        local low = math.min(99, math.floor(h))
-        kill = projected[low] + (projected[low + 1] - projected[low]) * (h - low)
-    elseif killCurve then
-        killCurve:ClearPoints()
-        for p = 0, 100 do
-            killCurve:AddPoint(p / 100, projected[p])
+end
+
+-- The colour of a column filled at t: the active colour of the latest cast whose buff is up,
+-- else red.
+local function ColumnColor(t)
+    for i = #chart.casts, 1, -1 do
+        local cast = chart.casts[i]
+        local active = cast.cooldown.entry.activeColor
+        if active and cast.t <= t and t < cast.t + cast.cooldown.duration then
+            return active[1], active[2], active[3], ACTIVE_ALPHA
         end
     end
-    local alpha = math.min(1, t / PROJECTION_WARMUP)
-    for i = 1, chart.markerCount do
-        local marker = markers[i]
-        local offset = marker.offset
-        marker.bar:SetAlpha(alpha)
-        if kill then
-            marker.bar:SetValue(kill)
-            marker.label:SetFormattedText("%.0fs", kill - offset - t)
-        else
-            Call(function()
-                marker.bar:SetValue(UnitHealthPercent(unit, false, killCurve))
-            end)
-            local curve = marker.curve
-            if curve then
-                curve:ClearPoints()
-                for p = 0, 100 do
-                    curve:AddPoint(p / 100, projected[p] - offset - t)
-                end
-                Call(function()
-                    marker.label:SetFormattedText("%.0fs", UnitHealthPercent(unit, false, curve))
-                end)
-            end
-        end
+    return COLUMN_COLOR[1], COLUMN_COLOR[2], COLUMN_COLOR[3], COLUMN_COLOR[4]
+end
+
+local function FillColumn(i, t)
+    local column = Column(i)
+    column:SetStatusBarColor(ColumnColor(t))
+    if SetColumnHealth(column, t) then
+        column:Show()
+        return true
+    end
+    return false
+end
+
+-- The test pull casts each ideal cast a little after its time, at the test pull's pace.
+local function TestCasts(t)
+    while chart.testCasts[1] and chart.testCasts[1].t <= t do
+        local cast = table.remove(chart.testCasts, 1)
+        AddCast(cast.cooldown, cast.t)
     end
 end
 
@@ -579,24 +535,19 @@ local function Update()
     if not chart.test then
         chart.unit = UnitExists(BOSS_UNIT) and BOSS_UNIT or nil
     end
+    if chart.test then
+        TestCasts(t)
+    end
     -- Columns the now line passed since the last update take the current value too.
     for i = chart.filled + 1, now do
-        if SetColumnHealth(Column(i), t) then
-            Column(i):Show()
-        else
+        if not FillColumn(i, t) then
             Carry(i)
         end
     end
     chart.filled = math.max(chart.filled, now)
-    if SetColumnHealth(Column(now), t) then
-        Column(now):Show()
-    end
+    FillColumn(now, t)
     PlaceVertical(nowLine, X(t))
     UpdateNowLabels(t, Column(now))
-    if not chart.running or GetTime() - chart.projectedAt >= PROJECTION_INTERVAL then
-        chart.projectedAt = GetTime()
-        UpdateProjection(t)
-    end
     clock:SetText(chart.reference and ("%s / %s"):format(FormatTime(t),
         FormatTime(chart.reference.duration)) or FormatTime(t))
     if chart.running and chart.test and t >= chart.testEnd then
@@ -630,9 +581,7 @@ function Timeline.Start(encounterID, name, test)
     local reference = data[encounterID]
     chart.encounterID, chart.name = encounterID, name or (reference and reference.name) or "?"
     chart.reference = reference
-    chart.tau = reference and CrossingTimes(reference) or nil
-    chart.referenceKill = reference and KillTime(reference) or nil
-    chart.projectedAt = 0
+    chart.cooldowns = KnownCooldowns()
     chart.length = reference and reference.duration * (1 + MARGIN) or NO_REFERENCE
     chart.columns = math.max(1, math.min(MAX_COLUMNS, math.ceil(chart.length / MIN_SLOT)))
     chart.slot = chart.length / chart.columns
@@ -644,7 +593,13 @@ function Timeline.Start(encounterID, name, test)
         local killTime = (reference and reference.duration or 100) * TEST_PACE
         chart.testSpeed = killTime / TEST_LENGTH
         chart.testEnd = killTime
+        chart.testCasts = {}
+        for _, cast in ipairs(reference and IdealCasts(reference) or {}) do
+            chart.testCasts[#chart.testCasts + 1] = { t = cast.t * TEST_PACE + TEST_CAST_DELAY,
+                cooldown = cast.cooldown }
+        end
     end
+    ClearCasts()
 
     title:SetText(reference and ("%s - last kill %s"):format(chart.name, reference.date)
         or ("%s - no reference kill"):format(chart.name))
@@ -678,9 +633,32 @@ events:RegisterEvent("ENCOUNTER_START")
 events:RegisterEvent("ENCOUNTER_END")
 events:RegisterEvent("UI_SCALE_CHANGED")
 events:RegisterEvent("DISPLAY_SIZE_CHANGED")
+events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 
-events:SetScript("OnEvent", function(_, event, encounterID, encounterName)
-    if event == "ENCOUNTER_START" then
+-- The timeline cooldown a cast is, by spell ID or (another rank) by name, or nil.
+local function MatchCooldown(spellID)
+    if IsSecret(spellID) or type(spellID) ~= "number" then
+        return nil
+    end
+    local name = Call(C_Spell and C_Spell.GetSpellName, spellID)
+    if IsSecret(name) then
+        name = nil
+    end
+    for _, cooldown in ipairs(chart.cooldowns or {}) do
+        if spellID == cooldown.spellID or (name and name == cooldown.name) then
+            return cooldown
+        end
+    end
+end
+
+events:SetScript("OnEvent", function(_, event, encounterID, encounterName, spellID)
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        -- (unit, castGUID, spellID): the shared parameter names don't fit this event.
+        local cooldown = chart.running and MatchCooldown(spellID)
+        if cooldown then
+            AddCast(cooldown, Elapsed())
+        end
+    elseif event == "ENCOUNTER_START" then
         local _, instanceType = GetInstanceInfo()
         if instanceType == "raid" then
             Timeline.Start(encounterID, encounterName)
@@ -735,11 +713,11 @@ function Timeline:OnSlashCommand(args)
             ns:Print(("timeline: no reference kill for %s"):format(tostring(id)))
             return
         end
-        ns:Print(("timeline: ideal casts at the pace of %s (%d), %s, boss dead at %s"):format(
+        ns:Print(("timeline: ideal casts in %s (%d), %s, boss dead at %s"):format(
             reference.name, id, reference.date, FormatTime(KillTime(reference))))
         local casts = IdealCasts(reference)
         for _, cast in ipairs(casts) do
-            ns:Print(("  %s at %s: cast at %.0f%%"):format(ns.SpellEntryName(cast.entry),
+            ns:Print(("  %s at %s (boss at %.0f%%)"):format(cast.cooldown.name,
                 FormatTime(cast.t), cast.percent))
         end
         if #casts == 0 then
@@ -754,6 +732,9 @@ function Timeline:OnSlashCommand(args)
                     chart.reference and chart.reference.date or "none", FormatTime(chart.length),
                     chart.columns, chart.slot, chart.filled))
             ns:Print(("  elapsed %s%s"):format(FormatTime(Elapsed()), chart.test and " (test)" or ""))
+            for _, cast in ipairs(chart.casts) do
+                ns:Print(("  cast %s at %s"):format(cast.cooldown.name, FormatTime(cast.t)))
+            end
         end
         local _, instanceType = GetInstanceInfo()
         ns:Print(("  instance %s, %s %s"):format(tostring(instanceType), BOSS_UNIT,

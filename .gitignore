@@ -42,3 +42,6 @@ luac.out
 # Python bytecode caches (Tools/)
 __pycache__/
 *.pyc
+
+# Simulator output (Tools/simulate_timeline.py)
+Tools/Output/
