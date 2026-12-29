@@ -64,8 +64,11 @@ local SIZE = 56                           -- history icon size
 -- they touch (a 2 px line); above that the background shows between them.
 local SPACING = 1
 local ATTEMPT_SIZE = 48                   -- the attempt slot's size, frame ring included
--- px from the right crescent's outer edge (at its mid height) to the attempt slot's border (or
--- its frame, without the border). The edge curves away from the slot above and below, so the
+-- Which crescent the attempt slot sits outside of: "LEFT" (the DPS crescent) or "RIGHT" (the
+-- threat crescent).
+local STAGE_SIDE = "LEFT"
+-- px from that crescent's outer edge (at its mid height) to the attempt slot's border (or its
+-- frame, without the border). The edge curves away from the slot above and below, so the
 -- corners have more room than the middle.
 local STAGE_GAP = 40
 local SHOW_BORDER = true                  -- Blizzard's action bar border around the attempt slot
@@ -157,18 +160,26 @@ local function Layout()
     else
         row:SetPoint("CENTER", UIParent, "CENTER", 0, -320)
     end
-    -- Attempt slot outside the right crescent: its border's left edge STAGE_GAP beyond the
-    -- crescent's outer edge, the button (not the uneven border) centered on that edge's mid
+    -- Attempt slot outside the STAGE_SIDE crescent: its border's near edge STAGE_GAP beyond
+    -- the crescent's outer edge, the button (not the uneven border) centered on that edge's mid
     -- height. The edge comes from the crescent's shape data (outerX is measured on the left
     -- crescent; the right one is its mirror image).
     local gap = Snap(STAGE_GAP)
     local raise = Snap((BORDER_TOP - BORDER_BOTTOM) / 2)
-    local crescent, shape = ns.threatCrescent, ns.CrescentShape
+    local left = STAGE_SIDE == "LEFT"
+    local crescent, shape = left and ns.dpsCrescent or ns.threatCrescent, ns.CrescentShape
     stage:ClearAllPoints()
     if crescent and shape then
-        local x = (1 - shape.outerX) * crescent:GetWidth()
         local y = shape.innerY * crescent:GetHeight()
-        stage:SetPoint("LEFT", crescent, "BOTTOMLEFT", x + gap, y + raise)
+        if left then
+            local x = shape.outerX * crescent:GetWidth()
+            stage:SetPoint("RIGHT", crescent, "BOTTOMLEFT", x - gap, y + raise)
+        else
+            local x = (1 - shape.outerX) * crescent:GetWidth()
+            stage:SetPoint("LEFT", crescent, "BOTTOMLEFT", x + gap, y + raise)
+        end
+    elseif left then
+        stage:SetPoint("RIGHT", UIParent, "CENTER", -215 - gap, raise) -- about the outer edge
     else
         stage:SetPoint("LEFT", UIParent, "CENTER", 215 + gap, raise) -- about the outer edge
     end
