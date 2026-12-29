@@ -39,7 +39,7 @@ ns.UnitFrameConfig = {
     },
 
     auras = {
-        size = 20,      -- debuffs and buffs
+        size = 24,      -- debuffs and buffs
         spacing = 3,    -- between icons and between rows
         offsetY = 4,    -- px between the target block's border and the first row
         maxDebuffs = 16,

@@ -4,4 +4,5 @@
 |---|---|---|
 | `Aura19.tga` | PowerAuras texture set, as distributed with WeakAuras (`WeakAuras/PowerAurasMedia/Auras/Aura19.tga`, https://github.com/WeakAuras/WeakAuras2) | GPL v2 (WeakAuras) |
 | `CrescentLeft.tga`, `CrescentRight.tga` | Blizzard's `Textures/SpellActivationOverlays/GenericArc_05.blp` (game files; copy in `Tools/Source`), alpha boosted and mirrored by `Tools/build_crescent.py` | Blizzard Entertainment game asset |
+| `Fonts/RobotoCondensed-Bold.ttf` | Roboto Condensed Bold by Google, from Google Fonts (`apache/robotocondensed/RobotoCondensed-Bold.ttf` at commit 7b64519, https://github.com/google/fonts); licence text in `Fonts/RobotoCondensed-LICENSE.txt` | Apache License 2.0 |
 | `Voice/Announce/slam.ogg`, `Voice/Cast/death_wish.ogg`, `Voice/Cast/recklessness.ogg`, `Voice/Cast/sweeping_strikes.ogg` | Made by the addon's author with ElevenLabs text to speech (originals in `Tools/Source/Voice`), processed by `Tools/build_voice.py` to cut through game noise | Own work (ElevenLabs output) |

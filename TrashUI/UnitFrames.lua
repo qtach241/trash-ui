@@ -55,6 +55,8 @@ local smallConfig = config.small
 local auraConfig = config.auras
 
 local TEXTURE = "RaidFrame-Hp-Fill"     -- Blizzard's raid frame health fill (CompactUnitFrame.xml)
+-- Roboto Condensed Bold (Apache License 2.0, Media\Fonts), outlined as GameFontHighlightOutline.
+local FONT = "Interface\\AddOns\\TrashUI\\Media\\Fonts\\RobotoCondensed-Bold.ttf"
 local TEXT_PADDING = 6
 local NAME_PADDING_TOP = 4
 local MOB_COLOR = { 0.15, 0.75, 0.20 }
@@ -163,6 +165,16 @@ local function SetFillAtlas(bar)
     end
 end
 
+-- The bundled font at `size`, keeping the template's outline; the template's own font if the
+-- file can't be loaded (a font file added since the game started isn't found until a restart).
+local function SetBlockFont(text, size)
+    local path, _, flags = text:GetFont()
+    if not text:SetFont(FONT, size, flags) then
+        text:SetFont(path, size, flags)
+    end
+    text:SetWordWrap(false)
+end
+
 -- small: the focus and target-of-target sizes, with the health under the name instead of near
 -- the bottom. classification: show the elite / rare icon. heals: show incoming heals. power:
 -- show the unit's power along the bottom.
@@ -230,11 +242,8 @@ local function CreateBlock(unit, name, small, classification, heals, power)
 
     local nameText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
     local healthText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
-    for text, size in pairs({ [nameText] = sizes.nameSize, [healthText] = sizes.textSize }) do
-        local path, _, flags = text:GetFont()
-        text:SetFont(path, size, flags)
-        text:SetWordWrap(false)
-    end
+    SetBlockFont(nameText, sizes.nameSize)
+    SetBlockFont(healthText, sizes.textSize)
     nameText:SetPoint("TOPLEFT", overlay, "TOPLEFT", TEXT_PADDING, -NAME_PADDING_TOP)
     nameText:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -TEXT_PADDING, -NAME_PADDING_TOP)
     nameText:SetJustifyH("RIGHT")
@@ -253,9 +262,7 @@ local function CreateBlock(unit, name, small, classification, heals, power)
     local powerText
     if power then
         powerText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
-        local path, _, flags = powerText:GetFont()
-        powerText:SetFont(path, config.powerTextSize, flags)
-        powerText:SetWordWrap(false)
+        SetBlockFont(powerText, config.powerTextSize)
         powerText:SetPoint("CENTER", powerBar, "CENTER", 0, 0)
         powerText:SetJustifyH("CENTER")
     end
