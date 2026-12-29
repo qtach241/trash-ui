@@ -1,9 +1,9 @@
 local _, ns = ...
 
--- Two crescents framing the character, both about the current target:
---   left   target health (shown while you have a target)
+-- Two crescents framing the character:
+--   left   your damage against the top damage dealer (in combat, and for a while after)
 --   right  your threat on the target (in combat, with an attackable target)
--- Together with the melee range indicator they make up the target-centric HUD.
+-- Together with the melee range indicator they make up the HUD around the character.
 --
 -- The shape is Blizzard's GenericArc_05 spell activation overlay, with its alpha boosted
 -- (Tools/build_crescent.py builds Media/CrescentLeft.tga, CrescentRight.tga and
@@ -25,8 +25,8 @@ local BACKGROUND_COLOR = { 0.0, 0.0, 0.0, 0.8 }
 local LABEL_FONT_SIZE = 12
 local LABEL_OFFSET_X, LABEL_OFFSET_Y = 14, 0 -- label nudge from the ridge point, inward / up
 
-local TAPPED_COLOR = { 0.50, 0.50, 0.50 } -- target tagged by someone else
-local PREVIEW_HEALTH_COLOR = { 1.00, 0.15, 0.10 } -- preview with no target: a hostile red
+local DPS_UPDATE_INTERVAL = 0.2
+local DPS_HOLD = 30                       -- seconds the DPS crescent stays up after combat
 local THREAT_SECRET_COLOR = { 1.00, 0.50, 0.00 } -- when the threat status is secret
 local THREAT_UPDATE_INTERVAL = 0.2
 
@@ -146,6 +146,50 @@ local function CreateCrescent(name, side)
     return frame
 end
 
+-- A crescent whose maximum may be secret, so SetMax's arithmetic can't be used on it. An
+-- invisible bar spans only the arc's fill range (shape.bottom .. shape.top) and takes 0 and
+-- the maximum as they are; the visible fill is a full-size copy of the texture in a clipping
+-- frame whose top follows that bar's fill.
+local function CreateRangeCrescent(name, side)
+    local frame = CreateCrescent(name, side)
+    local height = frame:GetHeight()
+    local bar = frame.bar
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(1 - shape.top) * height)
+    bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, shape.bottom * height)
+    bar:SetMinMaxValues(0, 1)
+    bar:SetStatusBarColor(0, 0, 0, 0)
+
+    local clip = CreateFrame("Frame", nil, frame)
+    clip:SetClipsChildren(true)
+    clip:SetFrameLevel(bar:GetFrameLevel() + 1)
+    clip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT")
+    clip:SetPoint("RIGHT", frame, "RIGHT")
+    clip:SetPoint("TOP", bar:GetStatusBarTexture(), "TOP")
+
+    local fill = clip:CreateTexture(nil, "ARTWORK")
+    fill:SetTexture(MEDIA .. (side == "LEFT" and "CrescentLeft" or "CrescentRight"))
+    fill:SetAllPoints(frame)
+    Unsnap(fill)
+    frame.fill = fill
+
+    -- A second line under the label.
+    local subLabel = frame.label:GetParent():CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+    subLabel:SetFont(frame.label:GetFont())
+    subLabel:SetPoint("TOP", frame.label, "BOTTOM", 0, -2)
+    frame.subLabel = subLabel
+
+    function frame:SetRange(max)
+        self.bar:SetMinMaxValues(0, max)
+    end
+
+    function frame:SetColor(r, g, b)
+        self.fill:SetVertexColor(r, g, b)
+    end
+
+    return frame
+end
+
 -- Errors in one update can't stop the others; each distinct error is printed once.
 local reportedErrors = {}
 local function Try(what, fn, ...)
@@ -159,23 +203,17 @@ local function Try(what, fn, ...)
     end
 end
 
--- Target health (left) -------------------------------------------------------------
+-- Your damage against the top damage dealer (left) --------------------------------
+-- From the game's damage meter: the current fight's damage done. Its list comes sorted by
+-- damage and maxAmount is the top source's total, so the bar runs from 0 to maxAmount with
+-- your total as the value. That is your share of the top damage, and also of the top DPS
+-- (per second is total / fight duration for everyone). In combat the amounts are secret:
+-- they only go to the bar and to the label's SetFormattedText, and the label shows your DPS
+-- and rank (your list position; isLocalPlayer is never secret). Out of combat they're
+-- plain, so your exact percentage of the top appears on a second line.
 
-local health = CreateCrescent("TrashUIHealthCrescent", "LEFT")
-health:SetMax(1) -- UnitHealthPercent: 0..1
-ns.healthCrescent = health
-
--- UnitHealthPercent is secret, so it can't be multiplied by 100 here: a curve mapping 0..1 to
--- 0..100 is evaluated by the game and the secret result goes straight to the FontString.
-local percentCurve
-if C_CurveUtil and C_CurveUtil.CreateCurve then
-    local ok, curve = pcall(C_CurveUtil.CreateCurve)
-    if ok and curve then
-        curve:AddPoint(0, 0)
-        curve:AddPoint(1, 100)
-        percentCurve = curve
-    end
-end
+local dps = CreateRangeCrescent("TrashUIDpsCrescent", "LEFT")
+ns.dpsCrescent = dps
 
 local function ClassColor(unit)
     local _, classFile = UnitClass(unit)
@@ -189,35 +227,45 @@ local function ClassColor(unit)
     end
 end
 
--- Players in their class colour, mobs tagged by someone else grey, everything else in the
--- target frame's selection colour (red hostile, yellow neutral, green friendly).
-local function UpdateHealthColor()
-    if UnitIsPlayer("target") then
-        local r, g, b = ClassColor("target")
-        if r then
-            health:SetColor(r, g, b)
-            return
-        end
+local function UpdateDpsColor()
+    local r, g, b = ClassColor("player")
+    if r then
+        dps:SetColor(r, g, b)
     end
-    if UnitIsTapDenied("target") then
-        health:SetColor(TAPPED_COLOR[1], TAPPED_COLOR[2], TAPPED_COLOR[3])
-        return
-    end
-    local r, g, b = UnitSelectionColor("target")
-    health:SetColor(r, g, b)
 end
 
--- Instant, not eased: the label can't follow an easing bar (its animated value is secret), so
--- an eased bar would briefly disagree with the label on fast changes.
-local function UpdateHealth()
-    Try("target health", function()
-        health:SetValue(UnitHealthPercent("target", false), false)
-    end)
-    Try("target health label", function()
-        if percentCurve then
-            health.label:SetFormattedText("%.0f%%", UnitHealthPercent("target", false, percentCurve))
+-- The current fight, your entry in it and your rank (nil when you've done no damage yet).
+local function LocalSource()
+    local session = C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current,
+        Enum.DamageMeterType.DamageDone)
+    if not session then
+        return nil
+    end
+    for rank, source in ipairs(session.combatSources or {}) do
+        if source.isLocalPlayer then
+            return session, source, rank
         end
-    end)
+    end
+    return session
+end
+
+local function UpdateDps(smooth)
+    local session, me, rank = LocalSource()
+    if not (session and me) then
+        dps:SetValue(0, false)
+        dps.label:SetText("")
+        dps.subLabel:SetText("")
+        return
+    end
+    local total, max = me.totalAmount, session.maxAmount
+    dps:SetRange(max)
+    dps:SetValue(total, smooth)
+    dps.label:SetFormattedText("%.0f (%d)", me.amountPerSecond, rank)
+    if IsSecret(total) or IsSecret(max) then
+        dps.subLabel:SetText("")
+    else
+        dps.subLabel:SetFormattedText("%.0f%%", max > 0 and total / max * 100 or 0)
+    end
 end
 
 -- Threat (right) -----------------------------------------------------------------
@@ -277,20 +325,37 @@ end)
 
 local inCombat = false
 local preview = false
+local dpsHoldUntil = 0
+
+local function DpsWanted()
+    return C_DamageMeter ~= nil and (inCombat or GetTime() < dpsHoldUntil)
+end
+
+local sinceDpsUpdate = 0
+dps:SetScript("OnUpdate", function(self, elapsed)
+    sinceDpsUpdate = sinceDpsUpdate + elapsed
+    if sinceDpsUpdate < DPS_UPDATE_INTERVAL or preview then
+        return
+    end
+    sinceDpsUpdate = 0
+    if DpsWanted() then
+        Try("dps", UpdateDps, true)
+    else
+        self:Hide()
+    end
+end)
 
 -- Called on target change, combat change and login: shows or hides each crescent and jumps
 -- it to the current values (no easing from the previous target's value).
 local function Refresh()
-    local hasTarget = UnitExists("target")
-    local showHealth = hasTarget or preview
-    health:SetShown(showHealth)
-    if hasTarget then
-        Try("target health colour", UpdateHealthColor)
-        UpdateHealth()
-    elseif preview then
-        health:SetColor(PREVIEW_HEALTH_COLOR[1], PREVIEW_HEALTH_COLOR[2], PREVIEW_HEALTH_COLOR[3])
-        health:SetValue(0.6, false)
-        health.label:SetText("60%")
+    dps:SetShown(preview or DpsWanted())
+    if preview then
+        dps:SetRange(1)
+        dps:SetValue(0.6, false)
+        dps.label:SetText("806 (2)")
+        dps.subLabel:SetText("45%")
+    elseif dps:IsShown() then
+        Try("dps", UpdateDps, false)
     end
 
     local attackable = HasAttackableTarget()
@@ -312,34 +377,31 @@ events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
-events:RegisterUnitEvent("UNIT_HEALTH", "target")
-events:RegisterUnitEvent("UNIT_MAXHEALTH", "target")
-events:RegisterUnitEvent("UNIT_FACTION", "target")
 events:RegisterUnitEvent("UNIT_FLAGS", "target")
 events:RegisterEvent("UNIT_THREAT_LIST_UPDATE")
 events:RegisterEvent("UNIT_THREAT_SITUATION_UPDATE")
 
 events:SetScript("OnEvent", function(_, event)
     if event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
-        health:Layout()
+        dps:Layout()
         threat:Layout()
     elseif event == "PLAYER_ENTERING_WORLD" then
         inCombat = UnitAffectingCombat("player") and true or false
-        health:Layout()
+        dps:Layout()
         threat:Layout()
+        UpdateDpsColor()
         Refresh()
     elseif event == "PLAYER_REGEN_DISABLED" then
         inCombat = true
         Refresh()
     elseif event == "PLAYER_REGEN_ENABLED" then
         inCombat = false
+        dpsHoldUntil = GetTime() + DPS_HOLD
         Refresh()
     elseif event == "PLAYER_TARGET_CHANGED" then
         Refresh()
-    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
-        UpdateHealth()
-    elseif event == "UNIT_FACTION" or event == "UNIT_FLAGS" then
-        -- Tagging and hostility changes (e.g. a mob tapped by someone else turns grey).
+    elseif event == "UNIT_FLAGS" then
+        -- The target becoming attackable or not.
         Refresh()
     elseif threat:IsShown() and HasAttackableTarget() then
         Try("threat", UpdateThreat, true)
@@ -384,5 +446,71 @@ function Threat:OnSlashCommand(args)
         PrintThreatDebug()
     else
         ns:Print("usage: /tui threat debug")
+    end
+end
+
+-- DPS (probe) ----------------------------------------------------------------------
+-- Prints what C_DamageMeter returns for the current fight, to check what a DPS crescent can
+-- use: which fields are secret (in combat), whether maxAmount is the top source's amount, and
+-- whether combatSources comes sorted (Blizzard's meter shows list position as rank).
+
+local Dps = ns:RegisterModule("dps", {}, {
+    { "debug", "print the damage meter's current fight (try it in and out of combat)" },
+})
+
+local MAX_DEBUG_SOURCES = 10
+
+local function Describe(v)
+    return IsSecret(v) and "<secret>" or tostring(v)
+end
+
+local function PrintDpsDebug()
+    if not C_DamageMeter then
+        ns:Print("dps: C_DamageMeter missing")
+        return
+    end
+    ns:Print(("dps: available %s, in combat %s, duration %s"):format(
+        Describe((C_DamageMeter.IsDamageMeterAvailable())), tostring(InCombatLockdown()),
+        Describe(C_DamageMeter.GetSessionDurationSeconds(Enum.DamageMeterSessionType.Current))))
+    for _, meterType in ipairs({ "DamageDone", "Dps" }) do
+        local ok, session = pcall(C_DamageMeter.GetCombatSessionFromType,
+            Enum.DamageMeterSessionType.Current, Enum.DamageMeterType[meterType])
+        if not ok then
+            ns:Print(("dps: %s: error %s"):format(meterType, tostring(session)))
+        elseif session == nil or IsSecret(session) then
+            ns:Print(("dps: %s: session %s"):format(meterType, Describe(session)))
+        else
+            local sources = session.combatSources or {}
+            ns:Print(("dps: %s: maxAmount %s, totalAmount %s, duration %s, %d sources"):format(
+                meterType, Describe(session.maxAmount), Describe(session.totalAmount),
+                Describe(session.durationSeconds), #sources))
+            local order, previous = "yes", nil
+            for i, source in ipairs(sources) do
+                local amount = source.totalAmount
+                if IsSecret(amount) then
+                    order = "unknown (secret)"
+                elseif order == "yes" and previous and amount > previous then
+                    order = "no"
+                end
+                previous = not IsSecret(amount) and amount or previous
+                if i <= MAX_DEBUG_SOURCES or source.isLocalPlayer then
+                    ns:Print(("  %d. %s%s: total %s, per second %s"):format(i, Describe(source.name),
+                        source.isLocalPlayer and " (you)" or "", Describe(amount),
+                        Describe(source.amountPerSecond)))
+                end
+            end
+            ns:Print("  sorted by total: " .. order)
+        end
+    end
+end
+
+function Dps:OnSlashCommand(args)
+    if args and args:lower() == "debug" then
+        local ok, err = pcall(PrintDpsDebug)
+        if not ok then
+            ns:Print("dps debug failed: " .. (IsSecret(err) and "<secret error>" or tostring(err)))
+        end
+    else
+        ns:Print("usage: /tui dps debug")
     end
 end
