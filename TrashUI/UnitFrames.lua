@@ -68,7 +68,7 @@ local SEPARATOR = " || "                    -- "||" is the font string escape fo
 local SURNAME_SEPARATOR = Constants and Constants.CharacterNameSeparatorConsts
     and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR or " "
 local TOT_UPDATE_INTERVAL = 0.2
-local CLASSIFICATION_SIZE = 20              -- the target's elite / rare icon
+local CLASSIFICATION_SIZE = 24              -- the target's elite / rare icon
 local COMBAT_SIZE = 20                      -- the player's combat swords
 local REST_SIZE = 30                        -- the player's Zzz (Blizzard's size)
 local LEADER_SIZE = 16                      -- the player's leader crown
@@ -269,10 +269,11 @@ local function CreateBlock(unit, name, small, classification, heals, power)
 
     local classificationIcon
     if classification then
-        -- Centred on the top-left corner, over the border.
+        -- Centred on the top edge, reaching 4px past the block's left edge over the corner: the
+        -- gap between borders is 5px, so it stays clear of the swing and rage bars beside it.
         classificationIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 7)
         classificationIcon:SetSize(CLASSIFICATION_SIZE, CLASSIFICATION_SIZE)
-        classificationIcon:SetPoint("CENTER", button, "TOPLEFT", 0, 0)
+        classificationIcon:SetPoint("LEFT", button, "TOPLEFT", -4, 0)
         classificationIcon:Hide()
     end
 
