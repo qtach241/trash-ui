@@ -339,6 +339,7 @@ local function CreateBlock(unit, name, small, classification, heals, power)
 end
 
 local player = CreateBlock("player", "TrashUIPlayerBlock", false, false, true)
+ns.playerBlock = player.button -- the external buffs row hangs under it (AuraGroups.lua)
 local target = CreateBlock("target", "TrashUITargetBlock", false, true, true, true)
 local focus = CreateBlock("focus", "TrashUIFocusBlock", true)
 local targetTarget = CreateBlock("targettarget", "TrashUITargetTargetBlock", true)

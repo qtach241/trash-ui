@@ -19,6 +19,11 @@ local _, ns = ...
 -- container hangs by its TOP from its holder, so a row grows outward from the center and an
 -- empty row keeps its place.
 --
+-- One more row, the same for every class (ns.AuraConfig.externals): heals over time and other
+-- buffs others put on the player. It hangs under the player block, its first icon at the
+-- block's bottom-left corner, growing right and wrapping at the block's width. The container
+-- is anchored to the block, never the other way round.
+--
 -- Source: Gethe/wow-ui-source, forever branch, Interface/AddOns/Blizzard_AuraContainer.
 
 local config = ns.AuraConfig
@@ -36,6 +41,7 @@ local AUTOCAST_CORNER_SCALE = 0.7 -- autocast corner pieces relative to Blizzard
 local DURATION_FONT_SIZE = 16
 local COUNT_FONT_SIZE = 14
 local containers = {} -- { container = frame, unit = string }
+local externals       -- the external buffs row's container, anchored in LayoutRows
 local holders = {}    -- { frame, anchor, gap }: one per row, bottom row first
 local borders = {}    -- { texture, button }: every icon's 1 px border, redone on scale changes
 
@@ -409,8 +415,9 @@ local function BuildIncludeSet(aura)
     return include, n
 end
 
--- Each holder sits gap physical pixels above its anchor (the swing bar or the row below); the
--- icon borders are redone for the current pixel size.
+-- Each holder sits gap physical pixels above its anchor (the swing bar or the row below), and
+-- the external buffs row offsetY under the player block; the icon borders are redone for the
+-- current pixel size.
 local function LayoutRows()
     for _, entry in ipairs(borders) do
         pcall(ns.OutlinePixel, entry[1], entry[2])
@@ -424,11 +431,19 @@ local function LayoutRows()
             holder.frame:SetPoint("BOTTOM", UIParent, "CENTER", 0, -120)
         end
     end
+    if externals then
+        local px = ns.PixelSize(externals)
+        -- Borders are drawn outside the block and the icons: offsetY between them, plus theirs.
+        local offset = math.floor(config.externals.offsetY / px + 0.5) * px + 2 * px
+        externals:ClearAllPoints()
+        externals:SetPoint("TOPLEFT", ns.playerBlock, "BOTTOMLEFT", 0, -offset)
+    end
 end
 
-local function CreateRow(row)
+-- size defaults to the layout's icon size.
+local function CreateRow(row, size)
     local layout = config.layout
-    local size = layout.iconSize
+    size = size or layout.iconSize
 
     local container = CreateFrame("AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
     -- In front of the scrolling combat text, like the cooldown manager.
@@ -473,29 +488,56 @@ local function CreateRow(row)
         container:Hide()
         return nil
     end
+    container:SetEnabled(true)
+    return container
+end
 
+-- A stacked row hangs by its TOP from a holder one icon tall, which LayoutRows places.
+local function CreateStackedRow(row)
+    local container = CreateRow(row)
+    if not container then
+        return nil
+    end
+    local size = config.layout.iconSize
     local holder = CreateFrame("Frame", nil, UIParent)
     holder:SetSize(size, size)
     container:SetPoint("TOP", holder, "TOP")
-
-    container:SetEnabled(true)
     container:UpdateAllAuras()
     return container, holder
 end
 
-local function Build()
-    if not rows then
-        return
+-- The external buffs row: as wide as the player block, so it wraps there.
+local function CreateExternalsRow(row)
+    local container = CreateRow(row, row.iconSize)
+    if not container then
+        return nil
     end
+    container:SetFlowLayoutMaximumLineSize(ns.playerBlock:GetWidth())
+    container:UpdateAllAuras()
+    return container
+end
+
+local function Build()
     if not C_AuraContainerUtil then
         ns:Print("auras: Blizzard AuraContainer not available on this client")
         return
     end
 
+    local externalsRow = config.externals
+    if externalsRow and ns.playerBlock then
+        local ok, result = pcall(CreateExternalsRow, externalsRow)
+        if not ok then
+            ns:Print(("auras: external buffs row failed: %s"):format(tostring(result)))
+        elseif result then
+            externals = result
+            containers[#containers + 1] = { container = result, unit = externalsRow.unit }
+        end
+    end
+
     local anchor = ns.swingBar or ns.layoutAnchor
     local gap = config.layout.offsetY
-    for rowIndex, row in ipairs(rows) do
-        local ok, result, holder = pcall(CreateRow, row)
+    for rowIndex, row in ipairs(rows or {}) do
+        local ok, result, holder = pcall(CreateStackedRow, row)
         if not ok then
             ns:Print(("auras: row %d (%s %s) failed: %s"):format(rowIndex, tostring(row.unit),
                 tostring(row.filter), tostring(result)))
