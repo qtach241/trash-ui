@@ -12,9 +12,9 @@ local _, ns = ...
 -- through RegisterUnitWatch, which works in combat. The target of target gets no unit events,
 -- so it is polled, as Blizzard's own target-of-target frame is.
 --
--- Text: "level | name" right-aligned along the top and "health | percent" right-aligned just
--- above the target's power strip, at the same height on the player's block. The small blocks
--- (focus, target of target) show only the name, right-aligned and centred top to bottom.
+-- Text: "level name" left-aligned and "health · percent" right-aligned, both centred top to
+-- bottom at one size, the name cut short before the health. The small blocks (focus, target of
+-- target) show only the name, left-aligned and centred top to bottom.
 -- - Names: on this client UnitName returns the first name and the surname; both are shown,
 --   joined as NameUtil.FormatUnitNameForDisplay does (Blizzard_FrameXMLUtil, forever branch).
 -- - The level is coloured as TargetFrameMixin:CheckLevel colours it
@@ -30,13 +30,14 @@ local _, ns = ...
 -- them apart: grey when tapped by someone else (UnitIsTapDenied and not player-controlled),
 -- else by UnitReaction: red if hostile (1-3), yellow if neutral (4), green if friendly.
 --
--- Icons: the target block shows the nameplates' elite / rare icon over its top-left corner
+-- Icons: the target block shows the nameplates' elite / rare icon over its top-right corner
 -- (NamePlateClassificationFrameMixin, Blizzard_NamePlates). The player block shows Blizzard's
--- combat swords or resting Zzz there and the leader crown beside them (PlayerFrame.lua / .xml,
--- Blizzard_UnitFrame\Mainline). Every block shows the unit's raid marker at its left end, as
--- TargetFrameMixin:UpdateRaidTargetIcon does: GetRaidTargetIndex into SetSpriteSheetCell on
--- the 4 x 4 raid icon sheet. The index is a secret return; SetSpriteSheetCell takes a secret
--- cell, and a secret index that can't be shown (no marker) makes the call fail, hiding it.
+-- combat swords or resting Zzz centred on its bottom edge and the leader crown inside its
+-- top-left corner (PlayerFrame.lua / .xml, Blizzard_UnitFrame\Mainline). Every block shows
+-- the unit's raid marker centred on its top edge, as TargetFrameMixin:UpdateRaidTargetIcon
+-- does: GetRaidTargetIndex into SetSpriteSheetCell on the 4 x 4 raid icon sheet. The index is
+-- a secret return; SetSpriteSheetCell takes a secret cell, and a secret index that can't be
+-- shown (no marker) makes the call fail, hiding it.
 --
 -- Target cast bar: stacked above the target block, as wide as it, its bottom border just clear
 -- of the elite icon on the block's top edge; the spell icon, then the bar. Driven as the
@@ -75,7 +76,7 @@ local castConfig = config.cast
 
 local TEXTURE = "RaidFrame-Hp-Fill"     -- Blizzard's raid frame health fill (CompactUnitFrame.xml)
 local TEXT_PADDING = 6
-local NAME_PADDING_TOP = 4
+local EDGE_PADDING = 2                      -- the player's and target's text from their side edges
 local MOB_COLOR = { 0.15, 0.75, 0.20 }      -- friendly NPCs
 local HOSTILE_COLOR = { 0.80, 0.20, 0.15 }
 local NEUTRAL_COLOR = { 0.90, 0.70, 0.00 }
@@ -86,7 +87,8 @@ local BACKGROUND_COLOR = { 0, 0, 0, 1 }
 local HEAL_COLOR = { 0.0, 0.83, 0.77, 0.8 } -- Blizzard's raid-frame heal prediction teal
 local LEVEL_COLOR = { 1.0, 0.82, 0.0 }      -- Blizzard's level colour for units you can't attack
 local UNKNOWN_LEVEL_COLOR = { 1.0, 0.1, 0.1 }
-local SEPARATOR = " || "                    -- "||" is the font string escape for one "|"
+local LEVEL_SEPARATOR = " "                 -- the level stands apart by its colour
+local HEALTH_SEPARATOR = " \194\183 "       -- middle dot (U+00B7) in UTF-8
 local SURNAME_SEPARATOR = Constants and Constants.CharacterNameSeparatorConsts
     and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR or " "
 local TOT_UPDATE_INTERVAL = 0.2
@@ -266,23 +268,25 @@ local function CreateBlock(unit, name, small, classification, heals, power)
         powerDivider:SetPoint("BOTTOMRIGHT", powerBar, "TOPRIGHT", 0, 0)
     end
 
+    -- Centred top to bottom on the whole block, so it sits at the same height on the player's
+    -- and target's blocks, and below the raid marker and the leader crown.
     local nameText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
-    SetBlockFont(nameText, sizes.nameSize)
-    nameText:SetJustifyH("RIGHT")
+    SetBlockFont(nameText, config.nameSize)
+    local edge = small and TEXT_PADDING or EDGE_PADDING
+    nameText:SetPoint("LEFT", overlay, "LEFT", edge, 0)
+    nameText:SetJustifyH("LEFT")
     local healthText
     if small then
-        -- The name alone, centred top to bottom.
-        nameText:SetPoint("LEFT", overlay, "LEFT", TEXT_PADDING, 0)
+        -- The name alone.
         nameText:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING, 0)
     else
-        nameText:SetPoint("TOPLEFT", overlay, "TOPLEFT", TEXT_PADDING, -NAME_PADDING_TOP)
-        nameText:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -TEXT_PADDING, -NAME_PADDING_TOP)
-        -- Above the target's power strip, at the same height on both blocks.
+        -- Opposite the name, at its size and height.
         healthText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
-        SetBlockFont(healthText, sizes.textSize)
-        healthText:SetPoint("BOTTOMRIGHT", overlay, "BOTTOMRIGHT", -TEXT_PADDING,
-            NAME_PADDING_TOP + config.powerHeight)
+        SetBlockFont(healthText, config.nameSize)
+        healthText:SetPoint("RIGHT", overlay, "RIGHT", -edge, 0)
         healthText:SetJustifyH("RIGHT")
+        -- Cut short (no wrapping) where the health text starts.
+        nameText:SetPoint("RIGHT", healthText, "LEFT", -TEXT_PADDING, 0)
     end
 
     -- The power centred on the strip: mana as a percent, rage and energy as the number.
@@ -296,20 +300,20 @@ local function CreateBlock(unit, name, small, classification, heals, power)
 
     local classificationIcon
     if classification then
-        -- Centred on the top edge, reaching 4px past the block's left edge over the corner: the
-        -- gap between borders is 5px, so it stays clear of the swing and rage bars beside it.
+        -- Centred on the top edge, reaching 4px past the block's right edge over the corner:
+        -- the gap between borders is 5px, so it stays clear of the target-of-target block.
         classificationIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 7)
         classificationIcon:SetSize(CLASSIFICATION_SIZE, CLASSIFICATION_SIZE)
-        classificationIcon:SetPoint("LEFT", button, "TOPLEFT", -4, 0)
+        classificationIcon:SetPoint("RIGHT", button, "TOPRIGHT", 4, 0)
         classificationIcon:Hide()
     end
 
-    -- At the block's left end, in the space the right-aligned text leaves.
+    -- Centred on the top edge, half above the block.
     local raidIconSize = small and config.smallRaidIconSize or config.raidIconSize
     local raidIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 6)
     raidIcon:SetTexture(RAID_ICON_TEXTURE)
     raidIcon:SetSize(raidIconSize, raidIconSize)
-    raidIcon:SetPoint("LEFT", button, "LEFT", TEXT_PADDING, 0)
+    raidIcon:SetPoint("CENTER", button, "TOP", 0, 0)
     raidIcon:Hide()
 
     local block = {
@@ -345,8 +349,8 @@ RegisterUnitWatch(targetTarget.button)
 
 -- As PlayerFrame_UpdateStatus shows them: crossed swords while auto-attacking
 -- (PLAYER_ENTER_COMBAT) or in combat (PLAYER_REGEN_DISABLED), else the animated Zzz while
--- resting, both centred on the block's top-left corner. The leader crown (the guide icon in
--- LFG groups, PlayerFrame_UpdatePartyLeader) sits on the top edge beside them.
+-- resting, both centred on the block's bottom edge, half below it. The leader crown (the guide
+-- icon in LFG groups, PlayerFrame_UpdatePartyLeader) sits inside the top-left corner.
 local statusFrame = CreateFrame("Frame", nil, player.button)
 statusFrame:SetAllPoints(player.button)
 statusFrame:SetFrameLevel(player.button:GetFrameLevel() + 10)
@@ -354,14 +358,14 @@ statusFrame:SetFrameLevel(player.button:GetFrameLevel() + 10)
 local combatIcon = statusFrame:CreateTexture(nil, "OVERLAY")
 combatIcon:SetAtlas("UI-HUD-UnitFrame-Player-CombatIcon")
 combatIcon:SetSize(COMBAT_SIZE, COMBAT_SIZE)
-combatIcon:SetPoint("CENTER", player.button, "TOPLEFT", 0, 0)
+combatIcon:SetPoint("CENTER", player.button, "BOTTOM", 0, 0)
 combatIcon:Hide()
 
 -- PlayerRestLoop: a 42-frame flipbook (7 rows x 6 columns) looping every 1.5 s.
 local restIcon = statusFrame:CreateTexture(nil, "OVERLAY")
 restIcon:SetAtlas("UI-HUD-UnitFrame-Player-Rest-Flipbook")
 restIcon:SetSize(REST_SIZE, REST_SIZE)
-restIcon:SetPoint("CENTER", player.button, "TOPLEFT", 0, 0)
+restIcon:SetPoint("CENTER", player.button, "BOTTOM", 0, 0)
 restIcon:Hide()
 local restAnimation = restIcon:CreateAnimationGroup()
 restAnimation:SetLooping("REPEAT")
@@ -376,7 +380,7 @@ restFlipBook:SetSmoothing("NONE")
 
 local leaderIcon = statusFrame:CreateTexture(nil, "OVERLAY")
 leaderIcon:SetSize(LEADER_SIZE, LEADER_SIZE)
-leaderIcon:SetPoint("CENTER", player.button, "TOPLEFT", COMBAT_SIZE, 0)
+leaderIcon:SetPoint("TOPLEFT", player.button, "TOPLEFT", 0, 0)
 leaderIcon:Hide()
 
 local autoAttacking, onHateList = false, false
@@ -480,13 +484,13 @@ local function UpdateRaidIcon(block)
     icon:SetShown(ok)
 end
 
--- "level | first name surname" (the surname is UnitName's second return on this client; nil
+-- "level first name surname" (the surname is UnitName's second return on this client; nil
 -- for NPCs), without the level on the small blocks. The names may be secret: then they only go
 -- to the FontString's formatting.
 local function UpdateName(block)
     local name, surname = UnitName(block.unit)
     local level = not block.small and LevelText(block.unit)
-    local prefix = level and (level .. SEPARATOR) or ""
+    local prefix = level and (level .. LEVEL_SEPARATOR) or ""
     if IsSecret(surname) or (surname and surname ~= "") then
         block.name:SetFormattedText("%s%s%s%s", prefix, name, SURNAME_SEPARATOR, surname)
     else
@@ -581,7 +585,7 @@ local function UpdateHealth(block)
         return
     end
     block.health:SetFormattedText("%s%s%.0f%%", AbbreviateNumbers(UnitHealth(unit), abbreviateOptions),
-        SEPARATOR, UnitHealthPercent(unit, false, percentCurve))
+        HEALTH_SEPARATOR, UnitHealthPercent(unit, false, percentCurve))
 end
 
 local function RefreshBlock(block)
