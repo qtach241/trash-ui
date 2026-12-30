@@ -11,6 +11,7 @@ local _, ns = ...
 --   alerts                   Config\CdAlerts.lua
 --   castSounds               CastSounds.lua
 --   castTimers               CastTimers.lua
+--   stanceIcon               UnitFrames.lua (Stance icon)
 --   timeline                 Config\Timeline.lua
 -- Leave a section out and that feature shows nothing for this class.
 
@@ -65,6 +66,9 @@ ns.Classes.WARRIOR = {
             },
         },
     },
+
+    -- The stance selected on the stance bar, over the player block.
+    stanceIcon = { source = "shapeshift" },
 
     -- Self-buffs this client files as debuffs, which no aura row can show.
     castTimers = {

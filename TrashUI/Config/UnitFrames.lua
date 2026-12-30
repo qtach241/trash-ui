@@ -49,6 +49,7 @@ ns.UnitFrameConfig = {
 
     raidIconSize = 20,      -- the raid marker on the player's and target's blocks
     smallRaidIconSize = 14, -- on the focus and target-of-target blocks
+    stanceSize = 32,        -- the stance icon over the player's block (class config stanceIcon)
 
     auras = {
         size = 24,      -- debuffs and buffs

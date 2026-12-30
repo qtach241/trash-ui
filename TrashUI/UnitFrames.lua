@@ -33,11 +33,12 @@ local _, ns = ...
 -- Icons: the target block shows the nameplates' elite / rare icon over its top-right corner
 -- (NamePlateClassificationFrameMixin, Blizzard_NamePlates). The player block shows Blizzard's
 -- combat swords or resting Zzz centred on its bottom edge and the leader crown inside its
--- top-left corner (PlayerFrame.lua / .xml, Blizzard_UnitFrame\Mainline). Every block shows
--- the unit's raid marker centred on its top edge, as TargetFrameMixin:UpdateRaidTargetIcon
--- does: GetRaidTargetIndex into SetSpriteSheetCell on the 4 x 4 raid icon sheet. The index is
--- a secret return; SetSpriteSheetCell takes a secret cell, and a secret index that can't be
--- shown (no marker) makes the call fail, hiding it.
+-- top-left corner (PlayerFrame.lua / .xml, Blizzard_UnitFrame\Mainline), and what the
+-- class's stance bar has selected in an icon above its top-right corner, one gap clear (see
+-- Stance icon below). Every block shows the unit's raid marker centred on its top edge, as
+-- TargetFrameMixin:UpdateRaidTargetIcon does: GetRaidTargetIndex into SetSpriteSheetCell on
+-- the 4 x 4 raid icon sheet. The index is a secret return; SetSpriteSheetCell takes a secret
+-- cell, and a secret index that can't be shown (no marker) makes the call fail, hiding it.
 --
 -- Target cast bar: stacked above the target block, as wide as it, its bottom border just clear
 -- of the elite icon on the block's top edge; the spell icon, then the bar. Driven as the
@@ -430,6 +431,70 @@ statusEvents:SetScript("OnEvent", function(_, event)
     UpdateStatus()
     UpdateLeader()
 end)
+
+-- Stance icon -------------------------------------------------------------------------
+
+-- What the class's native stance bar has selected (a warrior's stance; later a druid's form,
+-- a paladin's aura, a shaman's totems), shown on the player block: the icon's bottom-right
+-- corner on the block's top-right corner, one gap (config.gap) between their borders. The
+-- class config's `stanceIcon` section names the source; without one there is no icon.
+--
+-- A source has the events that change it and Read, which returns the icon's texture, or nil to
+-- hide it.
+
+local STANCE_SOURCES = {}
+
+-- The stance bar of shapeshift forms (Blizzard's StanceBar): GetShapeshiftForm is the active
+-- row's index, 0 for none. Both it and GetShapeshiftFormInfo are plain in combat (Yara-addon
+-- probe round 11). The active row's own icon is a generic one, so the picture comes from the
+-- row's spell ID. An index past the bar's rows (a rogue's Shadow Dance) must not be looked up.
+-- Tested for warrior stances only.
+STANCE_SOURCES.shapeshift = {
+    events = { "UPDATE_SHAPESHIFT_FORM", "UPDATE_SHAPESHIFT_FORMS" },
+    Read = function()
+        local index = Plain(GetShapeshiftForm())
+        local count = Plain(GetNumShapeshiftForms())
+        if not index or not count or index < 1 or index > count then
+            return nil
+        end
+        local _, _, _, spellID = GetShapeshiftFormInfo(index)
+        local ok, file = pcall(C_Spell.GetSpellTexture, spellID)
+        if not ok then
+            return nil
+        end
+        return file -- never tested for truth: it may be secret
+    end,
+}
+
+local stanceConfig = ns.ClassConfig("stanceIcon")
+local stanceSource = stanceConfig and STANCE_SOURCES[stanceConfig.source]
+if stanceConfig and not stanceSource then
+    ns:Print(("unitframes: unknown stanceIcon source '%s'"):format(tostring(stanceConfig.source)))
+end
+
+local stanceFrame = CreateFrame("Frame", nil, player.button)
+stanceFrame:SetFrameLevel(player.button:GetFrameLevel() + 10)
+stanceFrame:Hide()
+local stanceBorder = stanceFrame:CreateTexture(nil, "BACKGROUND")
+stanceBorder:SetColorTexture(0, 0, 0, 1)
+local stanceTexture = stanceFrame:CreateTexture(nil, "ARTWORK")
+stanceTexture:SetAllPoints()
+stanceTexture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
+local function UpdateStance()
+    local file = stanceSource.Read()
+    stanceTexture:SetTexture(file)
+    stanceFrame:SetShown(IsSecret(file) or file ~= nil) -- a secret texture still shows
+end
+
+if stanceSource then
+    local stanceEvents = CreateFrame("Frame")
+    stanceEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+    for _, event in ipairs(stanceSource.events) do
+        stanceEvents:RegisterEvent(event)
+    end
+    stanceEvents:SetScript("OnEvent", UpdateStance)
+end
 
 -- Updates -----------------------------------------------------------------------------
 
@@ -869,6 +934,13 @@ local function Layout()
         end
         block.layoutBorder()
     end
+
+    -- One gap between its border and the block's, as between the blocks (offset).
+    local stanceSize = Snap(config.stanceSize)
+    stanceFrame:SetSize(stanceSize, stanceSize)
+    stanceFrame:ClearAllPoints()
+    stanceFrame:SetPoint("BOTTOMRIGHT", player.button, "TOPRIGHT", 0, offset)
+    ns.OutlinePixel(stanceBorder, stanceFrame)
 
     -- Stacked above the target block, its bottom border just clear of the top of the elite
     -- icon, which is centred on the block's top edge.
