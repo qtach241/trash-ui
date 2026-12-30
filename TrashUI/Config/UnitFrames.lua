@@ -15,7 +15,7 @@ local _, ns = ...
 -- can attack), and "4724 | 100%" (23.5K above 10,000) right-aligned near the bottom. Incoming
 -- heals show past the health fill on the player's and target's bars. The target block has its
 -- power (mana, rage, energy) in a strip along its bottom, hidden for units without power and
--- for NPCs with rage.
+-- for NPCs with rage. The small focus and target-of-target blocks show only the name.
 --
 -- The target block shows the elite / rare icon over its top-left corner; the player block shows
 -- the combat swords (or the resting Zzz) there, with the leader crown beside them. Every block
@@ -33,14 +33,13 @@ ns.UnitFrameConfig = {
     height = 52,
     gap = 5,            -- px between a block's border and its neighbour's border
     nameSize = 12,      -- level and name
-    textSize = 14,      -- health and percent
+    textSize = 16,      -- health and percent
     powerHeight = 11,   -- the target's power strip, along the bottom of its block
     powerTextSize = 9,  -- on the strip: mana as a percent, rage and energy as the number
-    small = {           -- the focus and target-of-target blocks
+    small = {           -- the focus and target-of-target blocks: the name only
         width = 120,
         height = 30,
-        nameSize = 10,
-        textSize = 12,
+        nameSize = 14,
     },
 
     cast = {            -- the target's cast bar, stacked above its block, as wide as the block

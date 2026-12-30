@@ -13,8 +13,8 @@ local _, ns = ...
 -- so it is polled, as Blizzard's own target-of-target frame is.
 --
 -- Text: "level | name" right-aligned along the top and "health | percent" right-aligned just
--- above the target's power strip, at the same height on the player's block (under the name
--- on the small blocks).
+-- above the target's power strip, at the same height on the player's block. The small blocks
+-- (focus, target of target) show only the name, right-aligned and centred top to bottom.
 -- - Names: on this client UnitName returns the first name and the surname; both are shown,
 --   joined as NameUtil.FormatUnitNameForDisplay does (Blizzard_FrameXMLUtil, forever branch).
 -- - The level is coloured as TargetFrameMixin:CheckLevel colours it
@@ -201,8 +201,8 @@ local function SetBlockFont(text, size)
     text:SetWordWrap(false)
 end
 
--- small: the focus and target-of-target sizes, with the health under the name instead of near
--- the bottom. classification: show the elite / rare icon. heals: show incoming heals. power:
+-- small: the focus and target-of-target sizes, showing only the name (no level, no health
+-- text). classification: show the elite / rare icon. heals: show incoming heals. power:
 -- show the unit's power along the bottom.
 local function CreateBlock(unit, name, small, classification, heals, power)
     local sizes = small and smallConfig or config
@@ -267,22 +267,23 @@ local function CreateBlock(unit, name, small, classification, heals, power)
     end
 
     local nameText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
-    local healthText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
     SetBlockFont(nameText, sizes.nameSize)
-    SetBlockFont(healthText, sizes.textSize)
-    nameText:SetPoint("TOPLEFT", overlay, "TOPLEFT", TEXT_PADDING, -NAME_PADDING_TOP)
-    nameText:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -TEXT_PADDING, -NAME_PADDING_TOP)
     nameText:SetJustifyH("RIGHT")
+    local healthText
     if small then
-        -- Centred in the space under the name.
-        healthText:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING,
-            -(NAME_PADDING_TOP + sizes.nameSize) / 2)
+        -- The name alone, centred top to bottom.
+        nameText:SetPoint("LEFT", overlay, "LEFT", TEXT_PADDING, 0)
+        nameText:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING, 0)
     else
+        nameText:SetPoint("TOPLEFT", overlay, "TOPLEFT", TEXT_PADDING, -NAME_PADDING_TOP)
+        nameText:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -TEXT_PADDING, -NAME_PADDING_TOP)
         -- Above the target's power strip, at the same height on both blocks.
+        healthText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+        SetBlockFont(healthText, sizes.textSize)
         healthText:SetPoint("BOTTOMRIGHT", overlay, "BOTTOMRIGHT", -TEXT_PADDING,
             NAME_PADDING_TOP + config.powerHeight)
+        healthText:SetJustifyH("RIGHT")
     end
-    healthText:SetJustifyH("RIGHT")
 
     -- The power centred on the strip: mana as a percent, rage and energy as the number.
     local powerText
@@ -316,7 +317,8 @@ local function CreateBlock(unit, name, small, classification, heals, power)
         button = button,
         bar = bar,
         name = nameText,
-        health = healthText,
+        health = healthText,        -- nil on the small blocks
+        small = small,
         classification = classificationIcon,
         raidIcon = raidIcon,
         healBar = healBar,
@@ -479,10 +481,11 @@ local function UpdateRaidIcon(block)
 end
 
 -- "level | first name surname" (the surname is UnitName's second return on this client; nil
--- for NPCs). The names may be secret: then they only go to the FontString's formatting.
+-- for NPCs), without the level on the small blocks. The names may be secret: then they only go
+-- to the FontString's formatting.
 local function UpdateName(block)
     local name, surname = UnitName(block.unit)
-    local level = LevelText(block.unit)
+    local level = not block.small and LevelText(block.unit)
     local prefix = level and (level .. SEPARATOR) or ""
     if IsSecret(surname) or (surname and surname ~= "") then
         block.name:SetFormattedText("%s%s%s%s", prefix, name, SURNAME_SEPARATOR, surname)
@@ -570,6 +573,9 @@ local function UpdateHealth(block)
     block.bar:SetMinMaxValues(0, UnitHealthMax(unit))
     block.bar:SetValue(UnitHealth(unit))
     Try(unit .. " heals", UpdateHeals, block)
+    if not block.health then
+        return
+    end
     if Plain(UnitIsDeadOrGhost(unit)) then
         block.health:SetText(DEAD)
         return
