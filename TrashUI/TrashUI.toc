@@ -29,6 +29,7 @@ CdAlerts.lua
 CastSounds.lua
 CastBar.lua
 AuraGroups.lua
+CastTimers.lua
 CooldownRows.lua
 CastHistory.lua
 UnitFrames.lua

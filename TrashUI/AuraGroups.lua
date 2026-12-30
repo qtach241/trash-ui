@@ -198,7 +198,7 @@ end
 -- action button and keeps its pixel offsets, so they are scaled by size/45. The ants rest at
 -- alpha 0 and are raised to 1 for as long as the animation group runs (Blizzard shows/hides
 -- them from scripts instead, which aura buttons do not allow). The corners are always shown
--- while the aura is.
+-- while the aura is. Returns the animation group, for the caller to run while the aura shows.
 -- parent defaults to the button; the full-stacks marker passes its own frame instead.
 local function AddAutoCastGlow(button, size, frameLevel, parent)
     local scale = size / 45
@@ -240,7 +240,7 @@ local function AddAutoCastGlow(button, size, frameLevel, parent)
     show:SetToAlpha(1)
     show:SetDuration(4)
     show:SetOrder(1)
-    button:AddAuraShownAnimation(group)
+    return group
 end
 
 -- Blizzard's action button proc glow (glow = "proc"). Mirrors the looping part
@@ -248,7 +248,8 @@ end
 -- forever branch): a 6x5, 30-frame flipbook at 1.4x the button size. The one-shot start
 -- burst is left out because the container replays shown animations on every full rebuild.
 -- The texture rests at alpha 0 (a still flipbook shows the whole sprite sheet); the group's
--- first step raises it to 1, and stopping the group (aura gone) drops it back to 0.
+-- first step raises it to 1, and stopping the group (aura gone) drops it back to 0. Returns the
+-- animation group, for the caller to run while the aura shows.
 -- parent defaults to the button; the full-stacks marker passes its own frame instead.
 local function AddProcGlow(button, size, atlas, frameLevel, parent)
     local holder = CreateFrame("Frame", nil, parent or button)
@@ -276,7 +277,19 @@ local function AddProcGlow(button, size, atlas, frameLevel, parent)
     flip:SetFlipBookFrameHeight(0)
     flip:SetDuration(1)
     flip:SetOrder(2)
-    button:AddAuraShownAnimation(group)
+    return group
+end
+
+-- The glow for `style` ("proc", "autocast", or true for proc) on a frame of our own, for the
+-- cast timers (CastTimers.lua). Returns its animation group, to play while the icon shows, or
+-- nil for an unknown style.
+function ns.AddAuraGlow(frame, size, style, frameLevel)
+    style = style == true and "proc" or style
+    if PROC_GLOW_ATLASES[style] then
+        return AddProcGlow(frame, size, PROC_GLOW_ATLASES[style], frameLevel)
+    elseif style == "autocast" then
+        return AddAutoCastGlow(frame, size, frameLevel)
+    end
 end
 
 -- Full-stacks marker (fullStacks = N): a glow that shows only at N or more stacks, in the
@@ -295,9 +308,10 @@ local function AddFullStacksMarker(button, aura, size, frameLevel)
     marker:Hide()
 
     if aura.glow == "autocast" then
-        AddAutoCastGlow(button, size, frameLevel, marker)
+        button:AddAuraShownAnimation(AddAutoCastGlow(button, size, frameLevel, marker))
     else
-        AddProcGlow(button, size, PROC_GLOW_ATLASES.proc, frameLevel, marker)
+        button:AddAuraShownAnimation(AddProcGlow(button, size, PROC_GLOW_ATLASES.proc, frameLevel,
+            marker))
     end
 
     button:SetApplicationBar(marker, { minApplications = aura.fullStacks, maxApplications = aura.fullStacks })
@@ -352,10 +366,11 @@ local function DecorateButton(button, aura, size)
     if aura.glow and not aura.fullStacks then -- with fullStacks, the marker carries the glow
         local style = aura.glow == true and "proc" or aura.glow
         local atlas = PROC_GLOW_ATLASES[style]
+        local level = cooldown:GetFrameLevel() + 1
         if atlas then
-            AddProcGlow(button, size, atlas, cooldown:GetFrameLevel() + 1)
+            button:AddAuraShownAnimation(AddProcGlow(button, size, atlas, level))
         elseif style == "autocast" then
-            AddAutoCastGlow(button, size, cooldown:GetFrameLevel() + 1)
+            button:AddAuraShownAnimation(AddAutoCastGlow(button, size, level))
         else
             ns:Print(("auras: '%s' has unknown glow '%s' (use \"proc\" or \"autocast\")")
                 :format(tostring(aura.name), tostring(aura.glow)))
@@ -562,6 +577,7 @@ local function Scan()
         end
     end
     scanUnit("player", "HELPFUL")
+    scanUnit("player", "HARMFUL")
     scanUnit("target", "HARMFUL|PLAYER")
 end
 
@@ -570,6 +586,7 @@ function AuraGroups:OnSlashCommand(args)
     if args == "scan" then
         Scan()
     else
-        ns:Print("usage: /tui auras scan  - print spell IDs of your buffs and your debuffs on target")
+        ns:Print("usage: /tui auras scan  - print spell IDs of your buffs, your debuffs, and your"
+            .. " debuffs on target")
     end
 end

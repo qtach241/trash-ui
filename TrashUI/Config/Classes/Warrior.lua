@@ -10,6 +10,7 @@ local _, ns = ...
 --   cooldowns                Config\Cooldowns.lua
 --   alerts                   Config\CdAlerts.lua
 --   castSounds               CastSounds.lua
+--   castTimers               CastTimers.lua
 --   timeline                 Config\Timeline.lua
 -- Leave a section out and that feature shows nothing for this class.
 
@@ -63,6 +64,11 @@ ns.Classes.WARRIOR = {
                   filter = "HARMFUL", fullStacks = 5, glow = "autocast" },
             },
         },
+    },
+
+    -- Self-buffs this client files as debuffs, which no aura row can show.
+    castTimers = {
+        { name = "Death Wish", spellIds = { 12328 }, duration = 30, glow = "autocast" },
     },
 
     cooldowns = {
