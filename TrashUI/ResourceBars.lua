@@ -90,8 +90,7 @@ local function CreateResourceBar(name)
     local text = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     text:SetPoint("RIGHT", overlay, "RIGHT", -TEXT_PADDING, 0)
     text:SetJustifyH("RIGHT")
-    local fontPath, _, fontFlags = text:GetFont()
-    text:SetFont(fontPath, TEXT_SIZE, fontFlags)
+    ns.SetFont(text, TEXT_SIZE)
     entry.text = text
     return entry
 end

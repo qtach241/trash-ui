@@ -113,6 +113,23 @@ function ns.SetLayer(frame)
     frame:SetFrameLevel(ns.FRAME_LEVEL)
 end
 
+-- The font for all TrashUI text: Barlow Semi Condensed SemiBold (SIL OFL 1.1, Media\Fonts). Its
+-- round digits are drawn as rounded rectangles, so at small sizes 0, 5 and 8 keep the height of
+-- 2, 4 and 7.
+ns.FONT = "Interface\\AddOns\\TrashUI\\Media\\Fonts\\BarlowSemiCondensed-SemiBold.ttf"
+
+-- Puts a font string in ns.FONT at `size` with `flags`, each kept from its template when nil
+-- (so an outlined template stays outlined). Keeps the template's own font if the file can't be
+-- loaded: a font file added since the game started isn't found until a restart.
+function ns.SetFont(fontString, size, flags)
+    local path, currentSize, currentFlags = fontString:GetFont()
+    size = size or currentSize
+    flags = flags or currentFlags
+    if not fontString:SetFont(ns.FONT, size, flags) then
+        fontString:SetFont(path or "Fonts\\FRIZQT__.TTF", size, flags)
+    end
+end
+
 -- Size of one physical screen pixel in a frame's coordinate units
 -- (see PixelUtil.GetPixelToUIUnitFactor).
 function ns.PixelSize(frame)

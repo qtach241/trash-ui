@@ -74,8 +74,6 @@ local auraConfig = config.auras
 local castConfig = config.cast
 
 local TEXTURE = "RaidFrame-Hp-Fill"     -- Blizzard's raid frame health fill (CompactUnitFrame.xml)
--- Roboto Condensed Bold (Apache License 2.0, Media\Fonts), outlined as GameFontHighlightOutline.
-local FONT = "Interface\\AddOns\\TrashUI\\Media\\Fonts\\RobotoCondensed-Bold.ttf"
 local TEXT_PADDING = 6
 local NAME_PADDING_TOP = 4
 local MOB_COLOR = { 0.15, 0.75, 0.20 }      -- friendly NPCs
@@ -197,13 +195,9 @@ local function SetFillAtlas(bar)
     end
 end
 
--- The bundled font at `size`, keeping the template's outline; the template's own font if the
--- file can't be loaded (a font file added since the game started isn't found until a restart).
+-- The shared font (ns.FONT) at `size`, on one line.
 local function SetBlockFont(text, size)
-    local path, _, flags = text:GetFont()
-    if not text:SetFont(FONT, size, flags) then
-        text:SetFont(path, size, flags)
-    end
+    ns.SetFont(text, size)
     text:SetWordWrap(false)
 end
 
@@ -910,6 +904,7 @@ local function DecorateAura(button, size, debuff)
     overlay:SetFrameLevel(cooldown:GetFrameLevel() + 2)
 
     local count = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    ns.SetFont(count)
     count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 1, 0)
     button:SetApplicationCount(count)
 

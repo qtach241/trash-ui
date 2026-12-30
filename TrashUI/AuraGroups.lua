@@ -65,11 +65,6 @@ end
 
 local DURATION_TEXT_OPTIONS = CreateDurationTextOptions()
 
-local function SetFontSize(fontString, size)
-    local path, _, flags = fontString:GetFont()
-    fontString:SetFont(path, size, flags)
-end
-
 -- Pandemic effect from Blizzard's cooldown manager. Mirrors CooldownPandemicFXTemplate
 -- (Blizzard_CooldownViewer/PandemicAlertAnimation.xml, forever branch): a pandemic border plus
 -- three glow waves masked to it, each scaling up and fading in turn on a 5s loop. The holder
@@ -338,12 +333,12 @@ local function DecorateButton(button, aura, size)
 
     local duration = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
     duration:SetPoint("CENTER", button, "CENTER")
-    SetFontSize(duration, DURATION_FONT_SIZE)
+    ns.SetFont(duration, DURATION_FONT_SIZE)
     button:SetDurationText(duration, DURATION_TEXT_OPTIONS)
 
     local count = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
     count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
-    SetFontSize(count, COUNT_FONT_SIZE)
+    ns.SetFont(count, COUNT_FONT_SIZE)
     button:SetApplicationCount(count)
 
     -- Pandemic window: cooldown manager border + waves, and a flash on entering it.

@@ -85,17 +85,6 @@ local ELAPSED = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.El
 local REMAINING = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime or 1
 local IMMEDIATE = Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate or 0
 
--- Roboto Condensed Bold (Media\Fonts), as the unit frames use, keeping the template's outline;
--- the template's own font if the file can't be loaded.
-local FONT = "Interface\\AddOns\\TrashUI\\Media\\Fonts\\RobotoCondensed-Bold.ttf"
-
-local function SetFontSize(fontString, size)
-    local path, _, flags = fontString:GetFont()
-    if not fontString:SetFont(FONT, size, flags) then
-        fontString:SetFont(path, size, flags)
-    end
-end
-
 -- Frames ------------------------------------------------------------------------------
 
 -- Container: icon and bar, with one 1 px border around both.
@@ -159,14 +148,14 @@ divider:SetColorTexture(BORDER_COLOR[1], BORDER_COLOR[2], BORDER_COLOR[3], BORDE
 local timeText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
 timeText:SetPoint("RIGHT", bar, "RIGHT", -TEXT_PADDING, 0)
 timeText:SetJustifyH("RIGHT")
-SetFontSize(timeText, TEXT_SIZE)
+ns.SetFont(timeText, TEXT_SIZE)
 
 local nameText = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
 nameText:SetPoint("LEFT", bar, "LEFT", TEXT_PADDING, 0)
 nameText:SetPoint("RIGHT", timeText, "LEFT", -TEXT_PADDING, 0)
 nameText:SetJustifyH("LEFT")
 nameText:SetWordWrap(false)
-SetFontSize(nameText, TEXT_SIZE)
+ns.SetFont(nameText, TEXT_SIZE)
 
 -- Translations in one group add up, so each moves from the previous point to the next.
 local shake = frame:CreateAnimationGroup()

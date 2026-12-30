@@ -134,10 +134,7 @@ local function CreateButton(row, entry)
     textHolder:SetFrameLevel(cooldown:GetFrameLevel() + 2)
     button.count = textHolder:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
     button.count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
-    do
-        local path, _, flags = button.count:GetFont()
-        button.count:SetFont(path or "Fonts\\FRIZQT__.TTF", COUNT_FONT_SIZE, flags)
-    end
+    ns.SetFont(button.count, COUNT_FONT_SIZE)
 
     button.glow = CreateFrame("Frame", nil, button)
     button.glow:SetPoint("CENTER")

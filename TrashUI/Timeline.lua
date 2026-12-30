@@ -95,11 +95,6 @@ local function FormatTime(t)
     return ("%d:%02d"):format(math.floor(t / 60), t % 60)
 end
 
-local function SetFontSize(fontString, size, flags)
-    local path, _, current = fontString:GetFont()
-    fontString:SetFont(path, size, flags or current)
-end
-
 local function NewCurve()
     if not (C_CurveUtil and C_CurveUtil.CreateCurve) then
         return nil
@@ -158,20 +153,23 @@ end
 
 local title = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 title:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 4 + MARK_ICON)
-SetFontSize(title, FONT_SIZE)
+ns.SetFont(title, FONT_SIZE)
 
 local clock = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 clock:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 4 + MARK_ICON)
-SetFontSize(clock, FONT_SIZE)
+ns.SetFont(clock, FONT_SIZE)
 
 local startLabel = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+ns.SetFont(startLabel)
 startLabel:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 0, -3)
 startLabel:SetText("0:00")
 
 local endLabel = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+ns.SetFont(endLabel)
 endLabel:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", 0, -3)
 
 local killLabel = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+ns.SetFont(killLabel)
 killLabel:SetTextColor(REFERENCE_COLOR[1], REFERENCE_COLOR[2], REFERENCE_COLOR[3])
 
 local killLine = NewLine(KILL_COLOR, 1)
@@ -179,10 +177,10 @@ local nowLine = NewLine(NOW_COLOR, NOW_THICKNESS, "OVERLAY")
 
 -- The now line's labels: the reference's health on its left, this pull's on its right.
 local referenceNow = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-SetFontSize(referenceNow, NOW_FONT_SIZE, "OUTLINE")
+ns.SetFont(referenceNow, NOW_FONT_SIZE, "OUTLINE")
 referenceNow:SetTextColor(REFERENCE_COLOR[1], REFERENCE_COLOR[2], REFERENCE_COLOR[3])
 local liveNow = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-SetFontSize(liveNow, NOW_FONT_SIZE, "OUTLINE")
+ns.SetFont(liveNow, NOW_FONT_SIZE, "OUTLINE")
 
 -- Pools, reused from chart to chart.
 local columns, segments, ideals, castIcons = {}, {}, {}, {}

@@ -134,8 +134,7 @@ local function CreateCrescent(name, side)
     labelFrame:SetAllPoints()
     labelFrame:SetFrameLevel(bar:GetFrameLevel() + 5)
     local label = labelFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
-    local path, _, flags = label:GetFont()
-    label:SetFont(path, LABEL_FONT_SIZE, flags)
+    ns.SetFont(label, LABEL_FONT_SIZE)
     local labelX = (left and shape.labelX or (1 - shape.labelX)) * width
     label:SetPoint("CENTER", frame, "BOTTOMLEFT",
         labelX + (left and LABEL_OFFSET_X or -LABEL_OFFSET_X), shape.labelY * height + LABEL_OFFSET_Y)
