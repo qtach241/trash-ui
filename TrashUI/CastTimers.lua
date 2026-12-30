@@ -29,8 +29,8 @@ local _, ns = ...
 
 local ICON_SIZE = 64
 local SPACING = 1             -- physical px between icons (1: neighbouring borders share a line)
-local GAP = 2                 -- px from the left crescent's outer edge to the nearest icon
-local RAISE = 106             -- px the row sits above the crescent's mid height
+local GAP = -10               -- px from the left crescent's outer edge (at mid height) to the icon
+local RAISE = 118             -- px the row sits above the crescent's mid height
 local DURATION_FONT_SIZE = 26
 
 local entries = ns.ClassConfig("castTimers")
