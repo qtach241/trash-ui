@@ -26,10 +26,27 @@ local _, ns = ...
 --   "23.5K" works in combat too) and to the FontString's formatting; the percent comes from
 --   UnitHealthPercent through a 0..1 -> 0..100 curve.
 --
--- Icons: the target block shows the nameplates' elite / rare icon on its top-left corner
+-- Colour: players in their class colour. Anything else as TargetFrameMixin:CheckFaction tells
+-- them apart: grey when tapped by someone else (UnitIsTapDenied and not player-controlled),
+-- else by UnitReaction: red if hostile (1-3), yellow if neutral (4), green if friendly.
+--
+-- Icons: the target block shows the nameplates' elite / rare icon over its top-left corner
 -- (NamePlateClassificationFrameMixin, Blizzard_NamePlates). The player block shows Blizzard's
 -- combat swords or resting Zzz there and the leader crown beside them (PlayerFrame.lua / .xml,
--- Blizzard_UnitFrame\Mainline).
+-- Blizzard_UnitFrame\Mainline). Every block shows the unit's raid marker at its left end, as
+-- TargetFrameMixin:UpdateRaidTargetIcon does: GetRaidTargetIndex into SetSpriteSheetCell on
+-- the 4 x 4 raid icon sheet. The index is a secret return; SetSpriteSheetCell takes a secret
+-- cell, and a secret index that can't be shown (no marker) makes the call fail, hiding it.
+--
+-- Target cast bar: stacked above the target block, as wide as it, its bottom border just clear
+-- of the elite icon on the block's top edge; the spell icon, then the bar. Driven as the
+-- player's cast bar (CastBar.lua) is, since the target's cast info is secret when spell casts
+-- are restricted: the duration object goes to StatusBar:SetTimerDuration, the name and icon to
+-- their widgets, and events are paired by castBarID (never secret). Yellow for casts, green for
+-- channels, grey when it can't be interrupted (the classic cast bar's colours): the
+-- notInterruptible flag may be secret, so the game picks the colour through
+-- SetVertexColorFromBoolean; UNIT_SPELLCAST_(NOT_)INTERRUPTIBLE switch it mid-cast.
+-- Interrupted / failed casts flash red with Blizzard's INTERRUPTED / FAILED text.
 --
 -- Target power: a strip along the bottom of the target block, under a 1px divider, coloured
 -- by its power type (PowerBarColor, as Blizzard's mana bars). UnitPower / UnitPowerMax may be
@@ -53,13 +70,19 @@ local _, ns = ...
 local config = ns.UnitFrameConfig
 local smallConfig = config.small
 local auraConfig = config.auras
+local castConfig = config.cast
 
 local TEXTURE = "RaidFrame-Hp-Fill"     -- Blizzard's raid frame health fill (CompactUnitFrame.xml)
 -- Roboto Condensed Bold (Apache License 2.0, Media\Fonts), outlined as GameFontHighlightOutline.
 local FONT = "Interface\\AddOns\\TrashUI\\Media\\Fonts\\RobotoCondensed-Bold.ttf"
 local TEXT_PADDING = 6
 local NAME_PADDING_TOP = 4
-local MOB_COLOR = { 0.15, 0.75, 0.20 }
+local MOB_COLOR = { 0.15, 0.75, 0.20 }      -- friendly NPCs
+local HOSTILE_COLOR = { 0.80, 0.20, 0.15 }
+local NEUTRAL_COLOR = { 0.90, 0.70, 0.00 }
+local TAPPED_COLOR = { 0.50, 0.50, 0.50 }   -- Blizzard's tapped grey (CheckFaction)
+local RAID_ICON_TEXTURE = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
+local RAID_ICON_GRID = 4                    -- RAID_TARGET_TEXTURE_ROWS / _COLUMNS
 local BACKGROUND_COLOR = { 0, 0, 0, 1 }
 local HEAL_COLOR = { 0.0, 0.83, 0.77, 0.8 } -- Blizzard's raid-frame heal prediction teal
 local LEVEL_COLOR = { 1.0, 0.82, 0.0 }      -- Blizzard's level colour for units you can't attack
@@ -80,11 +103,19 @@ local CLASSIFICATION_ATLAS = {
     rareelite = "nameplates-icon-elite-silver",
     rare = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Star",
 }
+-- The classic cast bar's yellow / green / grey / red (CASTBAR_CLASSIC_* in CastingBarFrame.lua,
+-- Blizzard_UIPanels_Game\Shared), as ColorMixins for SetVertexColorFromBoolean.
+local CAST_COLOR = CreateColor(1.0, 0.7, 0.0)
+local CHANNEL_COLOR = CreateColor(0.0, 1.0, 0.0)
+local LOCKED_CAST_COLOR = CreateColor(0.7, 0.7, 0.7)
+local INTERRUPTED_CAST_COLOR = CreateColor(1.0, 0.0, 0.0)
+local INTERRUPT_HOLD = 0.5                  -- s the red interrupted bar stays
+local LATE_INTERRUPT = 0.2                  -- s after a stop in which an interrupt still counts
 
 local IsSecret = ns.IsSecret
 
 local UnitFrames = ns:RegisterModule("unitframes", {}, {
-    { "debug", "print the blocks' size and the target's colour, classification and level" },
+    { "debug", "print the blocks' size and the target's details, raid marker and cast" },
 })
 
 -- 0..1 -> 0..100, evaluated by the game so the secret percent never passes through our code.
@@ -277,6 +308,14 @@ local function CreateBlock(unit, name, small, classification, heals, power)
         classificationIcon:Hide()
     end
 
+    -- At the block's left end, in the space the right-aligned text leaves.
+    local raidIconSize = small and config.smallRaidIconSize or config.raidIconSize
+    local raidIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 6)
+    raidIcon:SetTexture(RAID_ICON_TEXTURE)
+    raidIcon:SetSize(raidIconSize, raidIconSize)
+    raidIcon:SetPoint("LEFT", button, "LEFT", TEXT_PADDING, 0)
+    raidIcon:Hide()
+
     local block = {
         unit = unit,
         button = button,
@@ -284,6 +323,7 @@ local function CreateBlock(unit, name, small, classification, heals, power)
         name = nameText,
         health = healthText,
         classification = classificationIcon,
+        raidIcon = raidIcon,
         healBar = healBar,
         powerBar = powerBar,
         powerDivider = powerDivider,
@@ -412,9 +452,35 @@ local function UpdateColor(block)
         r, g, b = ClassColor(unit)
     end
     if not r then
-        r, g, b = MOB_COLOR[1], MOB_COLOR[2], MOB_COLOR[3]
+        local color = MOB_COLOR
+        if Plain(UnitIsTapDenied(unit)) and not Plain(UnitPlayerControlled(unit)) then
+            color = TAPPED_COLOR
+        else
+            local reaction = Plain(UnitReaction(unit, "player"))
+            if type(reaction) == "number" then
+                if reaction <= 3 then
+                    color = HOSTILE_COLOR
+                elseif reaction == 4 then
+                    color = NEUTRAL_COLOR
+                end
+            end
+        end
+        r, g, b = color[1], color[2], color[3]
     end
     block.bar:SetStatusBarColor(r, g, b)
+end
+
+-- The index is secret: shown through SetSpriteSheetCell, which takes a secret cell. Without a
+-- marker the index is nil, and the call fails on it: then the icon hides.
+local function UpdateRaidIcon(block)
+    local icon = block.raidIcon
+    local index = GetRaidTargetIndex(block.unit)
+    if not IsSecret(index) and not index then
+        icon:Hide()
+        return
+    end
+    local ok = pcall(icon.SetSpriteSheetCell, icon, index, RAID_ICON_GRID, RAID_ICON_GRID)
+    icon:SetShown(ok)
 end
 
 -- "level | first name surname" (the surname is UnitName's second return on this client; nil
@@ -517,12 +583,241 @@ local function RefreshBlock(block)
     Try(block.unit .. " colour", UpdateColor, block)
     Try(block.unit .. " name", UpdateName, block)
     Try(block.unit .. " classification", UpdateClassification, block)
+    Try(block.unit .. " raid icon", UpdateRaidIcon, block)
     Try(block.unit .. " health", UpdateHealth, block)
     if block.powerBar then
         Try(block.unit .. " power colour", UpdatePowerColor, block)
         Try(block.unit .. " power", UpdatePower, block)
     end
 end
+
+-- Target cast bar ---------------------------------------------------------------------
+
+local ELAPSED = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.ElapsedTime or 0
+local REMAINING = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime or 1
+local IMMEDIATE = Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate or 0
+
+-- Icon and bar in one frame with one border around both (laid out in Layout).
+local castFrame = CreateFrame("Frame", "TrashUITargetCastBar", UIParent)
+ns.SetLayer(castFrame)
+castFrame:SetSize(config.width, castConfig.height)
+castFrame:Hide()
+
+local castBackground = castFrame:CreateTexture(nil, "BACKGROUND")
+castBackground:SetAllPoints()
+castBackground:SetColorTexture(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_COLOR[3],
+    BACKGROUND_COLOR[4])
+
+local castIcon = castFrame:CreateTexture(nil, "ARTWORK")
+castIcon:SetPoint("TOPLEFT")
+castIcon:SetSize(castConfig.height, castConfig.height)
+castIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+local castBar = CreateFrame("StatusBar", nil, castFrame)
+castBar:SetPoint("TOPLEFT", castIcon, "TOPRIGHT", 0, 0)
+castBar:SetPoint("BOTTOMRIGHT")
+SetFillAtlas(castBar)
+castBar:SetMinMaxValues(0, 1)
+castBar:SetValue(0)
+
+local castOverlay = CreateFrame("Frame", nil, castFrame)
+castOverlay:SetAllPoints()
+castOverlay:SetFrameLevel(castBar:GetFrameLevel() + 1)
+local layoutCastBorder = ns.AddPixelBorder(castFrame, castOverlay, 0, 0, 0, 1)
+
+-- Interrupted / failed: a full red fill over the bar (a timer bar can't be told to stop).
+local castFinish = castOverlay:CreateTexture(nil, "BACKGROUND")
+castFinish:SetAllPoints(castBar)
+castFinish:SetAtlas(TEXTURE)
+castFinish:SetVertexColor(INTERRUPTED_CAST_COLOR:GetRGB())
+castFinish:Hide()
+
+local castDivider = castOverlay:CreateTexture(nil, "BORDER")
+castDivider:SetColorTexture(0, 0, 0, 1)
+castDivider:SetPoint("TOPLEFT", castIcon, "TOPRIGHT")
+castDivider:SetPoint("BOTTOMLEFT", castIcon, "BOTTOMRIGHT")
+
+local castTime = castOverlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+SetBlockFont(castTime, castConfig.textSize)
+castTime:SetPoint("RIGHT", castBar, "RIGHT", -TEXT_PADDING, 0)
+castTime:SetJustifyH("RIGHT")
+
+local castName = castOverlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+SetBlockFont(castName, castConfig.textSize)
+castName:SetPoint("LEFT", castBar, "LEFT", TEXT_PADDING, 0)
+castName:SetPoint("RIGHT", castTime, "LEFT", -TEXT_PADDING, 0)
+castName:SetJustifyH("LEFT")
+
+local targetCast                -- { castBarID, channel, duration, state, ended }
+local castHideTimer
+
+local function CancelCastHide()
+    if castHideTimer then
+        castHideTimer:Cancel()
+        castHideTimer = nil
+    end
+end
+
+local function HideTargetCast()
+    CancelCastHide()
+    targetCast = nil
+    castFrame:Hide()
+end
+
+-- notInterruptible may be secret: then the game picks the colour.
+local function ColorTargetCast(notInterruptible, channel)
+    local fill = castBar:GetStatusBarTexture()
+    local normal = channel and CHANNEL_COLOR or CAST_COLOR
+    if IsSecret(notInterruptible) then
+        if not pcall(fill.SetVertexColorFromBoolean, fill, notInterruptible, LOCKED_CAST_COLOR, normal) then
+            fill:SetVertexColor(normal:GetRGB())
+        end
+    else
+        fill:SetVertexColor((notInterruptible and LOCKED_CAST_COLOR or normal):GetRGB())
+    end
+end
+
+local function SetCastTimer(duration, channel)
+    pcall(castBar.SetMinMaxValues, castBar, 0, duration:GetTotalDuration())
+    castBar:SetTimerDuration(duration, IMMEDIATE, channel and REMAINING or ELAPSED)
+end
+
+-- Shows the target's current cast (or channel); false if it has none. The info may be secret:
+-- never tested, only counted and passed on to widgets.
+local function StartTargetCast(channel)
+    local GetInfo = channel and UnitChannelInfo or UnitCastingInfo
+    if select("#", GetInfo("target")) == 0 then
+        return false
+    end
+    local _, displayName, texture = GetInfo("target")
+    local notInterruptible = select(channel and 7 or 8, GetInfo("target"))
+    local castBarID = select(channel and 12 or 10, GetInfo("target"))
+    local GetDuration = channel and UnitChannelDuration or UnitCastingDuration
+    local ok, duration = false, nil
+    if GetDuration then
+        ok, duration = pcall(GetDuration, "target")
+    end
+    if not (ok and duration) then
+        return false
+    end
+    CancelCastHide()
+    targetCast = { castBarID = castBarID, channel = channel, duration = duration, state = "casting" }
+    castFinish:Hide()
+    castBar:GetStatusBarTexture():SetAlpha(1)
+    castName:SetText(displayName)
+    castTime:SetText("")
+    castIcon:SetTexture(texture)
+    ColorTargetCast(notInterruptible, channel)
+    SetCastTimer(duration, channel)
+    castFrame:Show()
+    return true
+end
+
+-- On a new target: show what it is already casting.
+local function RefreshTargetCast()
+    HideTargetCast()
+    if UnitExists("target") and not StartTargetCast(false) then
+        StartTargetCast(true)
+    end
+end
+
+-- Pushback, or a channel's end moving: a new duration object.
+local function UpdateTargetCast(castBarID)
+    if not (targetCast and targetCast.state == "casting" and targetCast.castBarID == castBarID) then
+        return
+    end
+    local GetDuration = targetCast.channel and UnitChannelDuration or UnitCastingDuration
+    local ok, duration = pcall(GetDuration, "target")
+    if ok and duration then
+        targetCast.duration = duration
+        SetCastTimer(duration, targetCast.channel)
+    end
+end
+
+local function StopTargetCast(castBarID)
+    if not (targetCast and targetCast.state == "casting" and targetCast.castBarID == castBarID) then
+        return
+    end
+    targetCast.state = "done"
+    targetCast.ended = GetTime()
+    castFrame:Hide()
+end
+
+-- May come just before or just after the STOP for the same cast.
+local function InterruptTargetCast(castBarID, text)
+    if not (targetCast and targetCast.castBarID == castBarID) then
+        return
+    end
+    local late = targetCast.state == "done" and GetTime() - targetCast.ended < LATE_INTERRUPT
+    if not (targetCast.state == "casting" or late) then
+        return
+    end
+    targetCast.state = "interrupted"
+    castBar:GetStatusBarTexture():SetAlpha(0)
+    castFinish:Show()
+    castName:SetText(text)
+    castTime:SetText("")
+    castFrame:Show()
+    CancelCastHide()
+    castHideTimer = C_Timer.NewTimer(INTERRUPT_HOLD, function()
+        castHideTimer = nil
+        if targetCast and targetCast.state == "interrupted" then
+            HideTargetCast()
+        end
+    end)
+end
+
+castFrame:SetScript("OnUpdate", function()
+    if targetCast and targetCast.state == "casting" then
+        local ok, remaining = pcall(targetCast.duration.GetRemainingDuration, targetCast.duration)
+        if ok then
+            castTime:SetFormattedText("%.1f", remaining)
+        end
+    end
+end)
+
+local castEvents = CreateFrame("Frame")
+for _, event in ipairs({
+    "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+    "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START",
+    "UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_CHANNEL_STOP",
+    "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE",
+}) do
+    castEvents:RegisterUnitEvent(event, "target")
+end
+
+local function OnCastEvent(event, ...)
+    if event == "UNIT_SPELLCAST_INTERRUPTIBLE" or event == "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" then
+        if targetCast and targetCast.state == "casting" then
+            ColorTargetCast(event == "UNIT_SPELLCAST_NOT_INTERRUPTIBLE", targetCast.channel)
+        end
+        return
+    end
+    -- castBarID is the 5th argument after interruptedBy, otherwise the 4th.
+    local castBarID
+    if event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        castBarID = select(5, ...)
+    else
+        castBarID = select(4, ...)
+    end
+    if event == "UNIT_SPELLCAST_START" then
+        StartTargetCast(false)
+    elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
+        StartTargetCast(true)
+    elseif event == "UNIT_SPELLCAST_DELAYED" or event == "UNIT_SPELLCAST_CHANNEL_UPDATE" then
+        UpdateTargetCast(castBarID)
+    elseif event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        StopTargetCast(castBarID)
+    elseif event == "UNIT_SPELLCAST_INTERRUPTED" then
+        InterruptTargetCast(castBarID, INTERRUPTED)
+    elseif event == "UNIT_SPELLCAST_FAILED" then
+        InterruptTargetCast(castBarID, FAILED)
+    end
+end
+
+castEvents:SetScript("OnEvent", function(_, event, ...)
+    Try("target cast", OnCastEvent, event, ...)
+end)
 
 -- Layout ------------------------------------------------------------------------------
 
@@ -562,6 +857,19 @@ local function Layout()
         end
         block.layoutBorder()
     end
+
+    -- Stacked above the target block, its bottom border just clear of the top of the elite
+    -- icon, which is centred on the block's top edge.
+    local castHeight = Snap(castConfig.height)
+    castFrame:ClearAllPoints()
+    castFrame:SetPoint("BOTTOMLEFT", target.button, "TOPLEFT", 0,
+        Snap(CLASSIFICATION_SIZE / 2) + 2 * px)
+    castFrame:SetSize(Snap(config.width), castHeight)
+    castIcon:SetSize(castHeight, castHeight)
+    -- The bar starts one physical pixel right of the icon; that pixel is the divider.
+    castBar:SetPoint("TOPLEFT", castIcon, "TOPRIGHT", px, 0)
+    castDivider:SetWidth(px)
+    layoutCastBorder()
 end
 
 -- Target auras ------------------------------------------------------------------------
@@ -673,6 +981,7 @@ events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("PLAYER_FOCUS_CHANGED")
+events:RegisterEvent("RAID_TARGET_UPDATE")
 events:RegisterUnitEvent("UNIT_TARGET", "target")
 events:RegisterEvent("UI_SCALE_CHANGED")
 events:RegisterEvent("DISPLAY_SIZE_CHANGED")
@@ -710,11 +1019,18 @@ local function OnEvent(_, event, unit)
     elseif event == "PLAYER_TARGET_CHANGED" then
         RefreshBlock(target)
         RefreshBlock(targetTarget)
+        Try("target cast", RefreshTargetCast)
         if auraContainer then
             auraContainer:UpdateAllAuras()
         end
     elseif event == "PLAYER_FOCUS_CHANGED" then
         RefreshBlock(focus)
+    elseif event == "RAID_TARGET_UPDATE" then
+        for _, block in ipairs(blocks) do
+            if UnitExists(block.unit) then
+                Try(block.unit .. " raid icon", UpdateRaidIcon, block)
+            end
+        end
     elseif event == "UNIT_TARGET" then
         RefreshBlock(targetTarget)
     elseif event == "PLAYER_REGEN_ENABLED" then
@@ -780,7 +1096,13 @@ function UnitFrames:OnSlashCommand(args)
             ns:Print(("unitframes: target is player %s, class %s, classification %s, level %s"):format(
                 Describe(UnitIsPlayer("target")), Describe(classFile),
                 Describe(UnitClassification("target")), Describe(UnitEffectiveLevel("target"))))
+            ns:Print(("unitframes: target reaction %s, tap denied %s, raid marker %s"):format(
+                Describe(UnitReaction("target", "player")), Describe(UnitIsTapDenied("target")),
+                Describe(GetRaidTargetIndex("target"))))
         end
+        ns:Print(("unitframes: target cast %s"):format(targetCast
+            and (targetCast.state .. (targetCast.channel and " (channel)" or "")
+                .. " castBar " .. tostring(targetCast.castBarID)) or "none"))
         ns:Print(("unitframes: target auras %s"):format(auraContainer and "on" or "off"))
     else
         ns:Print("usage: /tui unitframes debug")

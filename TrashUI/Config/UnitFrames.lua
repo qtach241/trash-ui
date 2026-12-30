@@ -9,19 +9,23 @@ local _, ns = ...
 -- the right, their top edges level with the swing bar's top edge. Smaller blocks for the focus
 -- (outside the player's) and the target of target (outside the target's) sit level with their
 -- tops. All fill left to right on a black background. The bar is the unit's class colour for
--- players, green for anything else. On the bar: "60 | Name Surname" right-aligned along the
+-- players; for anything else red if hostile, yellow if neutral, green if friendly, and grey if
+-- someone else has tapped it. On the bar: "60 | Name Surname" right-aligned along the
 -- top, the level coloured as Blizzard's target frame colours it (by difficulty for units you
 -- can attack), and "4724 | 100%" (23.5K above 10,000) right-aligned near the bottom. Incoming
 -- heals show past the health fill on the player's and target's bars. The target block has its
 -- power (mana, rage, energy) in a strip along its bottom.
 --
--- The target block shows the elite / rare icon on its top-left corner; the player block shows
--- the combat swords (or the resting Zzz) there, with the leader crown beside them.
+-- The target block shows the elite / rare icon over its top-left corner; the player block shows
+-- the combat swords (or the resting Zzz) there, with the leader crown beside them. Every block
+-- shows the unit's raid marker (skull, cross...) at its left end.
 --
 -- Clicking a block targets its unit; right-click opens the unit menu.
 --
--- Under the target block, the target's auras in rows like Blizzard's target frame: the debuffs,
--- then the buffs on a new line, all one size. Debuffs have Blizzard's dispel-type border.
+-- Stacked above the target block, the target's cast bar (yellow casts, green channels, grey
+-- when it can't be interrupted). Under the target block, the target's auras in rows like
+-- Blizzard's target frame: the debuffs, then the buffs on a new line, all one size. Debuffs
+-- have Blizzard's dispel-type border.
 
 ns.UnitFrameConfig = {
     width = 180,        -- the player's and target's blocks
@@ -37,6 +41,14 @@ ns.UnitFrameConfig = {
         nameSize = 10,
         textSize = 12,
     },
+
+    cast = {            -- the target's cast bar, stacked above its block, as wide as the block
+        height = 18,
+        textSize = 11,  -- spell name and seconds left
+    },
+
+    raidIconSize = 20,      -- the raid marker on the player's and target's blocks
+    smallRaidIconSize = 14, -- on the focus and target-of-target blocks
 
     auras = {
         size = 24,      -- debuffs and buffs

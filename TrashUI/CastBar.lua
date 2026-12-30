@@ -85,9 +85,15 @@ local ELAPSED = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.El
 local REMAINING = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime or 1
 local IMMEDIATE = Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate or 0
 
+-- Roboto Condensed Bold (Media\Fonts), as the unit frames use, keeping the template's outline;
+-- the template's own font if the file can't be loaded.
+local FONT = "Interface\\AddOns\\TrashUI\\Media\\Fonts\\RobotoCondensed-Bold.ttf"
+
 local function SetFontSize(fontString, size)
     local path, _, flags = fontString:GetFont()
-    fontString:SetFont(path, size, flags)
+    if not fontString:SetFont(FONT, size, flags) then
+        fontString:SetFont(path, size, flags)
+    end
 end
 
 -- Frames ------------------------------------------------------------------------------
