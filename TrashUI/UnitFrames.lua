@@ -61,7 +61,8 @@ local _, ns = ...
 -- the health. Instead a second StatusBar as wide as the block starts at the health fill's
 -- right edge (anchored to GetStatusBarTexture) and takes the secret amount against the secret
 -- max health, so the game works out its length; a clipping frame the size of the block cuts
--- off what would overflow past its right edge.
+-- off what would overflow past its right edge. Shields (UnitGetTotalAbsorbs, also secret) are a
+-- third such bar in white, starting at the incoming heals' right edge.
 --
 -- Target auras use Blizzard's CustomAuraContainerTemplate (Blizzard_AuraContainer, forever
 -- branch), as the aura rows do: Blizzard's code picks the auras and fills in the icons. Two
@@ -86,6 +87,7 @@ local RAID_ICON_TEXTURE = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
 local RAID_ICON_GRID = 4                    -- RAID_TARGET_TEXTURE_ROWS / _COLUMNS
 local BACKGROUND_COLOR = { 0, 0, 0, 1 }
 local HEAL_COLOR = { 0.0, 0.83, 0.77, 0.8 } -- Blizzard's raid-frame heal prediction teal
+local ABSORB_COLOR = { 1.0, 1.0, 1.0, 0.6 } -- shields: white, after the incoming heals
 local LEVEL_COLOR = { 1.0, 0.82, 0.0 }      -- Blizzard's level colour for units you can't attack
 local UNKNOWN_LEVEL_COLOR = { 1.0, 0.1, 0.1 }
 local LEVEL_SEPARATOR = " "                 -- the level stands apart by its colour
@@ -228,7 +230,7 @@ local function CreateBlock(unit, name, small, classification, heals, power)
     background:SetColorTexture(BACKGROUND_COLOR[1], BACKGROUND_COLOR[2], BACKGROUND_COLOR[3],
         BACKGROUND_COLOR[4])
 
-    local healBar
+    local healBar, absorbBar
     if heals then
         local clip = CreateFrame("Frame", nil, bar)
         clip:SetAllPoints(bar)
@@ -243,6 +245,17 @@ local function CreateBlock(unit, name, small, classification, heals, power)
         healBar:SetStatusBarColor(HEAL_COLOR[1], HEAL_COLOR[2], HEAL_COLOR[3], HEAL_COLOR[4])
         healBar:SetMinMaxValues(0, 1)
         healBar:SetValue(0)
+
+        absorbBar = CreateFrame("StatusBar", nil, clip)
+        local healFill = healBar:GetStatusBarTexture()
+        absorbBar:SetPoint("TOPLEFT", healFill, "TOPRIGHT", 0, 0)
+        absorbBar:SetPoint("BOTTOMLEFT", healFill, "BOTTOMRIGHT", 0, 0)
+        absorbBar:SetWidth(sizes.width)
+        SetFillAtlas(absorbBar)
+        absorbBar:SetStatusBarColor(ABSORB_COLOR[1], ABSORB_COLOR[2], ABSORB_COLOR[3],
+            ABSORB_COLOR[4])
+        absorbBar:SetMinMaxValues(0, 1)
+        absorbBar:SetValue(0)
     end
 
     -- Over the bottom of the health bar (and the heals), under the text and border.
@@ -327,6 +340,7 @@ local function CreateBlock(unit, name, small, classification, heals, power)
         classification = classificationIcon,
         raidIcon = raidIcon,
         healBar = healBar,
+        absorbBar = absorbBar,
         powerBar = powerBar,
         powerDivider = powerDivider,
         powerText = powerText,
@@ -578,19 +592,28 @@ local function UpdateClassification(block)
     end
 end
 
--- The amount may be secret (then it only goes to the StatusBar) or nil with no heals coming.
+-- Incoming heals and shields. An amount may be secret (then it only goes to the StatusBar) or
+-- nil with none.
 local function UpdateHeals(block)
     local healBar = block.healBar
     if not healBar then
         return
     end
     local unit = block.unit
-    healBar:SetMinMaxValues(0, UnitHealthMax(unit))
+    local maxHealth = UnitHealthMax(unit)
+    healBar:SetMinMaxValues(0, maxHealth)
     local amount = UnitGetIncomingHeals(unit)
     if not IsSecret(amount) and not amount then
         amount = 0
     end
     healBar:SetValue(amount)
+
+    block.absorbBar:SetMinMaxValues(0, maxHealth)
+    local absorbs = UnitGetTotalAbsorbs and UnitGetTotalAbsorbs(unit)
+    if not IsSecret(absorbs) and not absorbs then
+        absorbs = 0
+    end
+    block.absorbBar:SetValue(absorbs)
 end
 
 local function UpdatePowerColor(block)
@@ -928,6 +951,7 @@ local function Layout()
         block.button:SetSize(Snap(block.width), Snap(block.height))
         if block.healBar then
             block.healBar:SetWidth(Snap(block.width))
+            block.absorbBar:SetWidth(Snap(block.width))
         end
         if block.powerBar then
             block.powerBar:SetHeight(Snap(config.powerHeight))
@@ -1075,6 +1099,7 @@ events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 events:RegisterUnitEvent("UNIT_HEALTH", "player", "target")
 events:RegisterUnitEvent("UNIT_MAXHEALTH", "player", "target")
 events:RegisterUnitEvent("UNIT_HEAL_PREDICTION", "player", "target")
+events:RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", "player", "target")
 events:RegisterUnitEvent("UNIT_NAME_UPDATE", "player", "target")
 events:RegisterUnitEvent("UNIT_FACTION", "player", "target")
 events:RegisterUnitEvent("UNIT_LEVEL", "player", "target")
@@ -1133,7 +1158,7 @@ local function OnEvent(_, event, unit)
     elseif event == "UNIT_DISPLAYPOWER" then -- target only
         Try("target power colour", UpdatePowerColor, target)
         Try("target power", UpdatePower, target)
-    elseif event == "UNIT_HEAL_PREDICTION" then
+    elseif event == "UNIT_HEAL_PREDICTION" or event == "UNIT_ABSORB_AMOUNT_CHANGED" then
         local block = byUnit[unit]
         if block then
             Try(unit .. " heals", UpdateHeals, block)
