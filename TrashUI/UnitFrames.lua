@@ -52,7 +52,8 @@ local _, ns = ...
 -- by its power type (PowerBarColor, as Blizzard's mana bars). UnitPower / UnitPowerMax may be
 -- secret: they only go to the StatusBar and to the text centred on the strip, mana as a
 -- percent (UnitPowerPercent through the percent curve), rage and energy as the number. A unit
--- with no power (a plain max of 0) hides the strip, so the health fills the block.
+-- with no power (a plain max of 0), or an NPC with rage, hides the strip, so the health fills
+-- the block.
 --
 -- Incoming heals (player and target): UnitGetIncomingHeals is secret, so it can't be added to
 -- the health. Instead a second StatusBar as wide as the block starts at the health fill's
@@ -535,16 +536,23 @@ local function UpdatePowerColor(block)
     end
 end
 
--- Secret values only go to the StatusBar. A plain max of 0 (no power) hides the strip and its
--- divider, so the health fills the block; a secret max can't be told apart, so it shows.
+-- Secret values only go to the StatusBar. The strip (and its divider) hides, letting the health
+-- fill the block, for:
+-- - no power: a plain max of 0. A secret max can't be checked, so the strip shows then.
+-- - NPCs with rage: it tells nothing useful about them. Players keep it, and so does a unit
+--   that can't be told to be an NPC (UnitIsPlayer secret).
+-- The power type is never secret.
 local function UpdatePower(block)
     local powerBar = block.powerBar
     if not powerBar then
         return
     end
     local unit = block.unit
+    local _, token = UnitPowerType(unit)
+    token = Plain(token)
     local max = UnitPowerMax(unit)
-    if not IsSecret(max) and max <= 0 then
+    if (not IsSecret(max) and max <= 0)
+        or (token == "RAGE" and Plain(UnitIsPlayer(unit)) == false) then
         powerBar:Hide()
         block.powerText:SetText("")
         return
@@ -553,8 +561,7 @@ local function UpdatePower(block)
     powerBar:SetMinMaxValues(0, max)
     powerBar:SetValue(UnitPower(unit))
     -- Mana as a percent; rage and energy (out of 100) as the number.
-    local _, token = UnitPowerType(unit)
-    if Plain(token) == "MANA" then
+    if token == "MANA" then
         block.powerText:SetFormattedText("%.0f%%", UnitPowerPercent(unit, nil, false, percentCurve))
     else
         block.powerText:SetFormattedText("%s", AbbreviateNumbers(UnitPower(unit), abbreviateOptions))

@@ -14,7 +14,8 @@ local _, ns = ...
 -- top, the level coloured as Blizzard's target frame colours it (by difficulty for units you
 -- can attack), and "4724 | 100%" (23.5K above 10,000) right-aligned near the bottom. Incoming
 -- heals show past the health fill on the player's and target's bars. The target block has its
--- power (mana, rage, energy) in a strip along its bottom, hidden for units without power.
+-- power (mana, rage, energy) in a strip along its bottom, hidden for units without power and
+-- for NPCs with rage.
 --
 -- The target block shows the elite / rare icon over its top-left corner; the player block shows
 -- the combat swords (or the resting Zzz) there, with the leader crown beside them. Every block
