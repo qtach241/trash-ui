@@ -152,13 +152,20 @@ local function Plain(value)
     return value
 end
 
-local function ClassColor(unit)
+-- Colours the bar in the unit's class colour; false if it can't. The class is secret whenever
+-- unit identity is restricted (UnitClass: SecretWhenUnitIdentityRestricted), as for the target
+-- of target, so it is never compared: C_ClassColor.GetClassColor takes a secret class
+-- (SecretArguments AllowedWhenTainted), and its colour goes straight to the bar. Any error on
+-- the way (no class, a colour the bar refuses) leaves the bar to the caller.
+local function SetClassColor(bar, unit)
     local _, classFile = UnitClass(unit)
-    classFile = Plain(classFile)
-    local color = classFile and C_ClassColor.GetClassColor(classFile)
-    if color then
-        return color.r, color.g, color.b
+    if not IsSecret(classFile) and not classFile then
+        return false
     end
+    return (pcall(function()
+        local color = C_ClassColor.GetClassColor(classFile)
+        bar:SetStatusBarColor(color.r, color.g, color.b)
+    end))
 end
 
 local function Hex(color)
@@ -528,27 +535,23 @@ end
 
 local function UpdateColor(block)
     local unit = block.unit
-    local r, g, b
-    if Plain(UnitIsPlayer(unit)) then
-        r, g, b = ClassColor(unit)
+    if Plain(UnitIsPlayer(unit)) and SetClassColor(block.bar, unit) then
+        return
     end
-    if not r then
-        local color = MOB_COLOR
-        if Plain(UnitIsTapDenied(unit)) and not Plain(UnitPlayerControlled(unit)) then
-            color = TAPPED_COLOR
-        else
-            local reaction = Plain(UnitReaction(unit, "player"))
-            if type(reaction) == "number" then
-                if reaction <= 3 then
-                    color = HOSTILE_COLOR
-                elseif reaction == 4 then
-                    color = NEUTRAL_COLOR
-                end
+    local color = MOB_COLOR
+    if Plain(UnitIsTapDenied(unit)) and not Plain(UnitPlayerControlled(unit)) then
+        color = TAPPED_COLOR
+    else
+        local reaction = Plain(UnitReaction(unit, "player"))
+        if type(reaction) == "number" then
+            if reaction <= 3 then
+                color = HOSTILE_COLOR
+            elseif reaction == 4 then
+                color = NEUTRAL_COLOR
             end
         end
-        r, g, b = color[1], color[2], color[3]
     end
-    block.bar:SetStatusBarColor(r, g, b)
+    block.bar:SetStatusBarColor(color[1], color[2], color[3])
 end
 
 -- The index is secret: shown through SetSpriteSheetCell, which takes a secret cell. Without a
@@ -1210,6 +1213,13 @@ function UnitFrames:OnSlashCommand(args)
             ns:Print(("unitframes: target reaction %s, tap denied %s, raid marker %s"):format(
                 Describe(UnitReaction("target", "player")), Describe(UnitIsTapDenied("target")),
                 Describe(GetRaidTargetIndex("target"))))
+        end
+        if UnitExists("targettarget") then
+            local _, classFile = UnitClass("targettarget")
+            ns:Print(("unitframes: target of target is player %s, class %s, reaction %s, is you %s")
+                :format(Describe(UnitIsPlayer("targettarget")), Describe(classFile),
+                    Describe(UnitReaction("targettarget", "player")),
+                    Describe(UnitIsUnit("targettarget", "player"))))
         end
         ns:Print(("unitframes: target cast %s"):format(targetCast
             and (targetCast.state .. (targetCast.channel and " (channel)" or "")
