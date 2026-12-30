@@ -77,6 +77,7 @@ ns.Classes.WARRIOR = {
             "Reckless Swings",
             "Berserker Rage",
             "Bloodrage",
+            "Pummel",
         },
         extended = {
             "Elune's Light",
