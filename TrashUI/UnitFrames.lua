@@ -52,7 +52,7 @@ local _, ns = ...
 -- by its power type (PowerBarColor, as Blizzard's mana bars). UnitPower / UnitPowerMax may be
 -- secret: they only go to the StatusBar and to the text centred on the strip, mana as a
 -- percent (UnitPowerPercent through the percent curve), rage and energy as the number. A unit
--- with no power shows an empty strip.
+-- with no power (a plain max of 0) hides the strip, so the health fills the block.
 --
 -- Incoming heals (player and target): UnitGetIncomingHeals is secret, so it can't be added to
 -- the health. Instead a second StatusBar as wide as the block starts at the health fill's
@@ -535,7 +535,8 @@ local function UpdatePowerColor(block)
     end
 end
 
--- Secret values only go to the StatusBar; a plain max of 0 (no power) leaves it empty.
+-- Secret values only go to the StatusBar. A plain max of 0 (no power) hides the strip and its
+-- divider, so the health fills the block; a secret max can't be told apart, so it shows.
 local function UpdatePower(block)
     local powerBar = block.powerBar
     if not powerBar then
@@ -544,11 +545,11 @@ local function UpdatePower(block)
     local unit = block.unit
     local max = UnitPowerMax(unit)
     if not IsSecret(max) and max <= 0 then
-        powerBar:SetMinMaxValues(0, 1)
-        powerBar:SetValue(0)
+        powerBar:Hide()
         block.powerText:SetText("")
         return
     end
+    powerBar:Show()
     powerBar:SetMinMaxValues(0, max)
     powerBar:SetValue(UnitPower(unit))
     -- Mana as a percent; rage and energy (out of 100) as the number.
